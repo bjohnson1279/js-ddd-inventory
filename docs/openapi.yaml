@@ -951,7 +951,7 @@ paths:
   /api/approvals/{id}/decide:
     post:
       summary: Submit approval decision
-      description: Record an APPROVE or REJECT decision on a pending approval request.
+      description: Record an APPROVED or REJECTED decision on a pending approval request.
       security:
       - bearerAuth: []
       parameters:
@@ -973,9 +973,9 @@ paths:
                 decision:
                   type: string
                   enum:
-                  - APPROVE
-                  - REJECT
-                  example: APPROVE
+                  - APPROVED
+                  - REJECTED
+                  example: APPROVED
                 notes:
                   type: string
                   example: Budget verified and approved.
@@ -985,7 +985,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ApprovalDecision'
+                type: object
+                required: [status, referenceType, referenceId]
+                properties:
+                  status:
+                    type: string
+                  referenceType:
+                    type: string
+                  referenceId:
+                    type: string
         '400':
           description: Bad Request
         '401':
@@ -1207,6 +1215,19 @@ paths:
         '200':
           description: OK
   /api/purchase-orders:
+    get:
+      summary: List purchase orders
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Purchase orders for the authenticated tenant
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PurchaseOrder'
     post:
       summary: Create purchase order
       security:
@@ -1719,7 +1740,7 @@ paths:
           description: Forbidden
         '404':
           description: Not Found
-  /api/webhooks/subscriptions/deliveries:
+  /api/webhooks/deliveries:
     get:
       security:
       - bearerAuth: []
@@ -1769,6 +1790,12 @@ paths:
         '200':
           description: OK
   /api/lots/{lotNumber}/traceability:
+    parameters:
+    - name: lotNumber
+      in: path
+      required: true
+      schema:
+        type: string
     get:
       security:
       - bearerAuth: []
@@ -1789,6 +1816,68 @@ paths:
       responses:
         '200':
           description: OK
+  /api/cycle-count:
+    get:
+      summary: List cycle counts
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Cycle count records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+  /api/cycle-count/start:
+    post:
+      summary: Start a cycle count
+      security:
+      - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                isBlindCount:
+                  type: boolean
+      responses:
+        '201':
+          description: Cycle count created with PENDING status
+  /api/cycle-count/submit:
+    post:
+      summary: Submit counted quantities
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, countedLines]
+              properties:
+                id:
+                  type: string
+                countedLines:
+                  type: array
+                  items:
+                    type: object
+                    required: [sku, countedQuantity]
+                    properties:
+                      sku:
+                        type: string
+                      countedQuantity:
+                        type: integer
+                      locationId:
+                        type: string
+      responses:
+        '200':
+          description: Cycle count completed
   /api/cycle-count/plans:
     post:
       summary: Create cycle count plan
