@@ -107,6 +107,11 @@ import rebalanceRoutes from "./infrastructure/http/routes/rebalance.routes";
 import roleRoutes from "./infrastructure/http/routes/role.routes";
 import { cycleCountRouter } from "./infrastructure/http/routes/cycleCount.routes";
 import { supplierPortalRouter } from "./infrastructure/http/routes/supplierPortal.routes";
+import { agingRouter } from "./infrastructure/http/routes/aging.routes";
+import { sidecarIntelligenceRouter } from "./infrastructure/http/routes/sidecarIntelligence.routes";
+import { visionRouter } from "./infrastructure/http/routes/vision.routes";
+import { yieldRouter } from "./infrastructure/http/routes/yield.routes";
+import { laborRouter } from "./infrastructure/http/routes/labor.routes";
 import reportRoutes from "./infrastructure/http/routes/report.routes";
 import { WebSocketManager } from "./infrastructure/websocket/WebSocketManager";
 import { authMiddleware, requireRole, AuthenticatedRequest } from "./infrastructure/http/middleware/auth";
@@ -308,6 +313,11 @@ export const setupApp = (
   app.register(cycleCountRouter, { prefix: '/api/cycle-counts' });
   app.register(supplierPortalRouter, { prefix: '/api/supplier' });
   app.register(intercompanyRouter, { prefix: '/api/intercompany' });
+  app.register(agingRouter, { prefix: '/api/aging' });
+  app.register(sidecarIntelligenceRouter, { prefix: '/api' });
+  app.register(visionRouter, { prefix: '/api/vision' });
+  app.register(yieldRouter, { prefix: '/api/yield' });
+  app.register(laborRouter, { prefix: '/api/labor' });
 
   // Catalog Products & Variants endpoints
   app.post("/api/catalog/products", async (request: any, reply: any) => {
@@ -636,47 +646,7 @@ export const setupApp = (
     });
   });
 
-  app.post("/api/digital-twin/simulate", (request: any, reply: any) => {
-    const { orderWaveCount, activePickersCount } = request.body;
-    const waves = parseInt(orderWaveCount) || 10;
-    const pickers = parseInt(activePickersCount) || 5;
-    const totalOrdersProcessed = waves * 25;
-    reply.send({
-      scenarioId: `SIM-${crypto.randomInt(1000, 10000)}`,
-      durationSeconds: 3600,
-      totalOrdersProcessed,
-      averageFulfillmentTimeMinutes: Math.round((12.5 / (pickers / 5)) * 10) / 10,
-      bottleneckBinId: 'BIN-B-104',
-      throughputPerHour: Math.round((totalOrdersProcessed / 2) * 10) / 10,
-      pickerUtilizationRate: 0.88,
-      congestionHotspots: ['Aisle 2 - High Velocity Rack', 'Dispatch Dock B']
-    });
-  });
-
-  app.post("/api/copilot/query", (request: any, reply: any) => {
-    const { query } = request.body;
-    reply.send({
-      query: query || "What is the stockout risk?",
-      intent: 'INVENTORY_METRICS_QUERY',
-      insights: `Analysis for "${query}": Stock levels are optimal across primary fulfillment nodes. Reorder risk is low.`,
-      metricData: { activeSkus: 1450, totalStockOnHand: 48900, stockoutRiskPercent: 1.2 },
-      suggestedActions: ['Trigger replenishment for SKU-1002', 'Audit Bin B-104 for velocity bottleneck']
-    });
-  });
-
-  app.get("/api/sustainability/emissions-report", (request: any, reply: any) => {
-    const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? (request.query as any).tenantId : "tenant-1";
-    reply.send({
-      tenantId,
-      period: '2026-Q3',
-      transportEmissionsCo2eKg: 12450.80,
-      facilityEmissionsCo2eKg: 3820.40,
-      totalEmissionsCo2eKg: 16271.20,
-      emissionsIntensityPerOrder: 2.34,
-      breakdownByMode: { air: 5800.0, groundExpress: 4200.0, ltl: 2450.80 },
-      generatedAt: new Date().toISOString()
-    });
-  });
+  // Digital Twin, Copilot, and Sustainability Emissions routes are mounted via sidecarIntelligenceRouter above.
 
 
   app.post("/api/fulfillment/drop-ship", { preHandler: [requireRole(["admin", "warehouse_operator"])] }, async (request: any, reply: any) => {

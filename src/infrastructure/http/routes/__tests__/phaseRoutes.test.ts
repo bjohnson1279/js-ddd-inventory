@@ -57,7 +57,11 @@ describe('Express/Fastify Phase 15-19 Route Plugins', () => {
       const { reply, res } = makeReply();
       await routes['GET /report/:tenantId']({ params: { tenantId: 't1' } }, reply);
       expect(res.statusCode).toBe(200);
-      expect(res.body).toEqual({ buckets: [], totalValueCents: 0 });
+      expect(res.body.tenantId).toBe('t1');
+      expect(res.body.totalQuantity).toBe(10);
+      expect(res.body.totalValueCents).toBe(1000);
+      expect(res.body.buckets).toHaveLength(5);
+      expect(res.body.buckets[0]).toMatchObject({ bucket: '0_30_DAYS', quantity: 10, valueCents: 1000, skuCount: 1 });
 
       findMany.mockRejectedValueOnce(new Error('db down'));
       const errCall = makeReply();
@@ -239,15 +243,64 @@ describe('Express/Fastify Phase 15-19 Route Plugins', () => {
   });
 
   describe('supplierPortalRouter', () => {
-    it('handles POST and GET /asn', async () => {
+    it('persists POST /asn, lists GET /asn, delivers POST /asn/:id/deliver, and validates inputs', async () => {
       const routes = await registerRoutes(supplierPortalRouter);
+      const createMock = jest.fn().mockResolvedValue({
+        id: 'asn-db-1',
+        asnNumber: 'ASN-001',
+        supplierId: 'sup-1',
+        status: 'SUBMITTED',
+      });
+      const findManyMock = jest.fn().mockResolvedValue([
+        { id: 'asn-db-1', asnNumber: 'ASN-001', supplierId: 'sup-1', status: 'SUBMITTED' },
+      ]);
+      const updateMock = jest.fn().mockResolvedValue({
+        id: 'asn-db-1',
+        status: 'DELIVERED',
+      });
+      (prisma as any).supplierASN = {
+        create: createMock,
+        findMany: findManyMock,
+        update: updateMock,
+      };
+
+      const rBad = makeReply();
+      await routes['POST /asn']({ body: {} }, rBad.reply);
+      expect(rBad.res.statusCode).toBe(400);
+
+      const rBadDate = makeReply();
+      await routes['POST /asn']({ body: { supplierId: 'sup-1', expectedDelivery: 'not-a-date' } }, rBadDate.reply);
+      expect(rBadDate.res.statusCode).toBe(400);
+
       const rPost = makeReply();
-      routes['POST /asn']({}, rPost.reply);
-      expect(rPost.res.body).toEqual({ id: 'asn-123', status: 'SUBMITTED' });
+      await routes['POST /asn']({ body: { supplierId: 'sup-1', asnNumber: 'ASN-001', expectedDelivery: '2026-12-20T00:00:00Z' } }, rPost.reply);
+      expect(rPost.res.statusCode).toBe(201);
+      expect(rPost.res.body).toMatchObject({ id: 'asn-db-1', status: 'SUBMITTED' });
 
       const rGet = makeReply();
-      routes['GET /asn']({}, rGet.reply);
-      expect(rGet.res.body).toEqual([]);
+      await routes['GET /asn']({ query: { supplierId: 'sup-1' } }, rGet.reply);
+      expect(rGet.res.statusCode).toBe(200);
+      expect(rGet.res.body).toHaveLength(1);
+
+      const rDel = makeReply();
+      await routes['POST /asn/:id/deliver']({ params: { id: 'asn-db-1' } }, rDel.reply);
+      expect(rDel.res.statusCode).toBe(200);
+      expect(rDel.res.body.status).toBe('DELIVERED');
+
+      createMock.mockRejectedValueOnce(new Error('db write err'));
+      const rPostErr = makeReply();
+      await routes['POST /asn']({ body: { supplierId: 'sup-1' } }, rPostErr.reply);
+      expect(rPostErr.res.statusCode).toBe(500);
+
+      findManyMock.mockRejectedValueOnce(new Error('db read err'));
+      const rGetErr = makeReply();
+      await routes['GET /asn']({ query: {} }, rGetErr.reply);
+      expect(rGetErr.res.statusCode).toBe(500);
+
+      updateMock.mockRejectedValueOnce(new Error('not found'));
+      const rDelErr = makeReply();
+      await routes['POST /asn/:id/deliver']({ params: { id: 'missing' } }, rDelErr.reply);
+      expect(rDelErr.res.statusCode).toBe(500);
     });
   });
 
