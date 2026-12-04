@@ -113,6 +113,8 @@ import { visionRouter } from "./infrastructure/http/routes/vision.routes";
 import { yieldRouter } from "./infrastructure/http/routes/yield.routes";
 import { laborRouter } from "./infrastructure/http/routes/labor.routes";
 import reportRoutes from "./infrastructure/http/routes/report.routes";
+import canonicalRoutes from "./infrastructure/http/routes/canonical.routes";
+import { loadCanonicalStorageConfig } from "./infrastructure/canonical/CanonicalStorageRuntime";
 import { WebSocketManager } from "./infrastructure/websocket/WebSocketManager";
 import { authMiddleware, requireRole, AuthenticatedRequest } from "./infrastructure/http/middleware/auth";
 import { IWarehouseLocationRepository } from "./domain/repositories/IWarehouseLocationRepository";
@@ -269,8 +271,24 @@ export const setupApp = (
   }
   routesRegistered = true;
 
-  app.get('/health', async () => ({ status: 'ok', service: 'js-ddd-inventory' }));
-  app.get('/api/health', async () => ({ status: 'ok', service: 'js-ddd-inventory' }));
+  app.get('/health', async () => {
+    const cfg = loadCanonicalStorageConfig();
+    return {
+      status: 'ok',
+      service: 'js-ddd-inventory',
+      storageMode: cfg.storageMode,
+      canonicalSchema: cfg.isCanonical ? cfg.schema : null,
+    };
+  });
+  app.get('/api/health', async () => {
+    const cfg = loadCanonicalStorageConfig();
+    return {
+      status: 'ok',
+      service: 'js-ddd-inventory',
+      storageMode: cfg.storageMode,
+      canonicalSchema: cfg.isCanonical ? cfg.schema : null,
+    };
+  });
 
   app.register(authRoutes, { prefix: '/api/auth' });
   app.register(shopifyRoutes, { prefix: '/api/shopify' });
@@ -313,6 +331,7 @@ export const setupApp = (
   app.register(cycleCountRouter, { prefix: '/api/cycle-counts' });
   app.register(supplierPortalRouter, { prefix: '/api/supplier' });
   app.register(intercompanyRouter, { prefix: '/api/intercompany' });
+  app.register(canonicalRoutes, { prefix: '/api/v1/canonical' });
   app.register(agingRouter, { prefix: '/api/aging' });
   app.register(sidecarIntelligenceRouter, { prefix: '/api' });
   app.register(visionRouter, { prefix: '/api/vision' });
