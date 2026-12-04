@@ -3,6 +3,10 @@ import {
   InsufficientStockError,
   OptimisticConcurrencyError,
 } from '../../canonical/CanonicalCatalogStockRepository';
+import {
+  ExtendedEntityNotFoundError,
+  InsufficientCostLayersError,
+} from '../../canonical/CanonicalExtendedFeaturesRepository';
 import { JournalBalanceError } from '../../canonical/CanonicalJournalsOutboxRepository';
 import {
   CanonicalStorageRuntime,
@@ -243,5 +247,243 @@ export default async function canonicalRoutes(fastify: FastifyInstance) {
     const { userId, permissionId } = request.params as { userId: string; permissionId: string };
     const allowed = await ctx.runtime.identity.hasPermission(ctx.tenantId, userId, permissionId);
     return { tenantId: ctx.tenantId, userId, permissionId, allowed };
+  });
+
+  // ------------------------------------------------------------------
+  // Migration 0004 Extended Feature Stores
+  // ------------------------------------------------------------------
+
+  fastify.post('/periods', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const body = (request.body || {}) as any;
+    return ctx.runtime.extendedFeatures.createAccountingPeriod({
+      tenantId: ctx.tenantId,
+      id: body.id,
+      name: body.name,
+      startDate: body.startDate,
+      endDate: body.endDate,
+    });
+  });
+
+  fastify.post('/periods/:periodId/close', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const { periodId } = request.params as { periodId: string };
+    const body = (request.body || {}) as any;
+    const closed = await ctx.runtime.extendedFeatures.closeAccountingPeriod(ctx.tenantId, periodId, body.closedBy);
+    if (!closed) return reply.code(404).send({ error: 'Accounting period not found' });
+    return closed;
+  });
+
+  fastify.get('/periods/:periodId', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const { periodId } = request.params as { periodId: string };
+    const period = await ctx.runtime.extendedFeatures.getAccountingPeriod(ctx.tenantId, periodId);
+    if (!period) return reply.code(404).send({ error: 'Accounting period not found' });
+    return period;
+  });
+
+  fastify.post('/cost-layers', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const body = (request.body || {}) as any;
+    return ctx.runtime.extendedFeatures.addCostLayer({
+      tenantId: ctx.tenantId,
+      id: body.id,
+      variantId: body.variantId,
+      locationId: body.locationId,
+      quantity: body.quantity,
+      unitCostCents: Number(body.unitCostCents),
+      currency: body.currency,
+      method: body.method,
+      sourceMovementId: body.sourceMovementId,
+    });
+  });
+
+  fastify.post('/cost-layers/consume', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const body = (request.body || {}) as any;
+    try {
+      return await ctx.runtime.extendedFeatures.consumeCostLayers({
+        tenantId: ctx.tenantId,
+        variantId: body.variantId,
+        locationId: body.locationId,
+        quantity: body.quantity,
+        method: body.method,
+      });
+    } catch (err: any) {
+      if (err instanceof InsufficientCostLayersError) {
+        return reply.code(409).send({ error: err.message });
+      }
+      throw err;
+    }
+  });
+
+  fastify.post('/lots', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const body = (request.body || {}) as any;
+    return ctx.runtime.extendedFeatures.upsertLot({
+      tenantId: ctx.tenantId,
+      id: body.id,
+      variantId: body.variantId,
+      locationId: body.locationId,
+      lotNumber: body.lotNumber,
+      quantity: body.quantity,
+      status: body.status,
+      manufacturedAt: body.manufacturedAt,
+      expiresAt: body.expiresAt,
+    });
+  });
+
+  fastify.post('/serials', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const body = (request.body || {}) as any;
+    return ctx.runtime.extendedFeatures.registerSerial({
+      tenantId: ctx.tenantId,
+      id: body.id,
+      variantId: body.variantId,
+      serialNumber: body.serialNumber,
+      locationId: body.locationId,
+      lotId: body.lotId,
+      status: body.status,
+      unitCostCents: body.unitCostCents,
+      currency: body.currency,
+    });
+  });
+
+  fastify.get('/serials/:serialNumber', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const { serialNumber } = request.params as { serialNumber: string };
+    const sn = await ctx.runtime.extendedFeatures.getSerialByNumber(ctx.tenantId, serialNumber);
+    if (!sn) return reply.code(404).send({ error: 'Serial number not found' });
+    return sn;
+  });
+
+  fastify.post('/kits/components', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const body = (request.body || {}) as any;
+    return ctx.runtime.extendedFeatures.setKitComponent(
+      ctx.tenantId,
+      body.kitVariantId,
+      body.componentVariantId,
+      body.quantity
+    );
+  });
+
+  fastify.get('/kits/:kitVariantId/components', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const { kitVariantId } = request.params as { kitVariantId: string };
+    return ctx.runtime.extendedFeatures.listKitComponents(ctx.tenantId, kitVariantId);
+  });
+
+  fastify.post('/suppliers', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const body = (request.body || {}) as any;
+    return ctx.runtime.extendedFeatures.upsertSupplier({
+      tenantId: ctx.tenantId,
+      id: body.id,
+      code: body.code,
+      name: body.name,
+      email: body.email,
+      currency: body.currency,
+      active: body.active,
+    });
+  });
+
+  fastify.post('/purchase-orders', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const body = (request.body || {}) as any;
+    return ctx.runtime.extendedFeatures.createPurchaseOrder({
+      tenantId: ctx.tenantId,
+      id: body.id,
+      supplierId: body.supplierId,
+      locationId: body.locationId,
+      poNumber: body.poNumber,
+      currency: body.currency || 'USD',
+      status: body.status,
+      lines: body.lines || [],
+    });
+  });
+
+  fastify.post('/purchase-orders/:poId/receive', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const { poId } = request.params as { poId: string };
+    const body = (request.body || {}) as any;
+    try {
+      return await ctx.runtime.extendedFeatures.receivePurchaseOrderLine(
+        ctx.tenantId,
+        poId,
+        body.variantId,
+        body.quantity
+      );
+    } catch (err: any) {
+      if (err instanceof ExtendedEntityNotFoundError) {
+        return reply.code(404).send({ error: err.message });
+      }
+      throw err;
+    }
+  });
+
+  fastify.get('/purchase-orders/:poId', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const { poId } = request.params as { poId: string };
+    const po = await ctx.runtime.extendedFeatures.getPurchaseOrder(ctx.tenantId, poId);
+    if (!po) return reply.code(404).send({ error: 'Purchase order not found' });
+    return po;
+  });
+
+  fastify.post('/transfers', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const body = (request.body || {}) as any;
+    return ctx.runtime.extendedFeatures.createTransfer({
+      tenantId: ctx.tenantId,
+      id: body.id,
+      fromLocationId: body.fromLocationId,
+      toLocationId: body.toLocationId,
+      status: body.status,
+      lines: body.lines || [],
+    });
+  });
+
+  fastify.post('/transfers/:transferId/receive', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const { transferId } = request.params as { transferId: string };
+    const body = (request.body || {}) as any;
+    try {
+      return await ctx.runtime.extendedFeatures.receiveTransferLine(
+        ctx.tenantId,
+        transferId,
+        body.variantId,
+        body.quantity
+      );
+    } catch (err: any) {
+      if (err instanceof ExtendedEntityNotFoundError) {
+        return reply.code(404).send({ error: err.message });
+      }
+      throw err;
+    }
+  });
+
+  fastify.get('/transfers/:transferId', async (request, reply) => {
+    const ctx = requireCanonicalContext(request, reply);
+    if (!ctx) return;
+    const { transferId } = request.params as { transferId: string };
+    const tr = await ctx.runtime.extendedFeatures.getTransfer(ctx.tenantId, transferId);
+    if (!tr) return reply.code(404).send({ error: 'Transfer not found' });
+    return tr;
   });
 }
