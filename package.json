@@ -35,7 +35,7 @@
     "pg": "^8.21.0",
     "pg-format": "^1.0.4",
     "uuid": "^14.0.3",
-    "ws": "^8.21.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/amqplib": "^0.10.8",
@@ -59,10 +59,18 @@
   },
   "overrides": {
     "@hono/node-server": "^2.0.5",
-    "fast-uri": "^3.1.7",
+    "fast-uri": "^3.1.9",
     "body-parser": "^1.20.6",
     "hono": "^4.12.27",
     "valibot": "^1.4.2",
-    "qs": "^6.16.0"
+    "qs": "^6.16.1",
+    "cross-spawn": ">=7.1.1",
+    "js-yaml": "^3.15.2",
+    "effect": ">=3.22.1",
+    "minimatch": ">=11.0.8",
+    "glob": ">=14.0.6",
+    "exceljs": {
+      "uuid": ">=11.1.1"
+    }
   }
 }
