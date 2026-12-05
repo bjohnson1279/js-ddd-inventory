@@ -40,14 +40,23 @@ describe('CanonicalStorageRuntime and canonicalRoutes', () => {
     setCanonicalRuntime(null);
   });
 
-  test('loadCanonicalStorageConfig defaults to legacy and validates fail-closed', () => {
+  test('loadCanonicalStorageConfig defaults to canonical with PostgreSQL DSN and validates fail-closed', () => {
     delete process.env.STORAGE_MODE;
     delete process.env.CANONICAL_SCHEMA;
     delete process.env.CANONICAL_DATABASE_URL;
+    delete process.env.DATABASE_URL;
     const def = loadCanonicalStorageConfig();
     expect(def.storageMode).toBe('legacy');
     expect(def.isCanonical).toBe(false);
     expect(def.schema).toBe('inventory');
+
+    process.env.DATABASE_URL = 'postgresql://u:p@localhost:5432/db';
+    const defPg = loadCanonicalStorageConfig();
+    expect(defPg.storageMode).toBe('canonical');
+    expect(defPg.isCanonical).toBe(true);
+
+    process.env.STORAGE_MODE = 'legacy';
+    expect(loadCanonicalStorageConfig().storageMode).toBe('legacy');
 
     process.env.STORAGE_MODE = 'bogus';
     expect(() => loadCanonicalStorageConfig()).toThrow(/Unsupported STORAGE_MODE/);
@@ -84,7 +93,7 @@ describe('CanonicalStorageRuntime and canonicalRoutes', () => {
     expect(r403.state.statusCode).toBe(403);
 
     // Legacy mode -> 503
-    delete process.env.STORAGE_MODE;
+    process.env.STORAGE_MODE = 'legacy';
     const r503 = createMockReply();
     await routes['GET /status'](
       { user: { tenantId: 'tenant-alpha' }, headers: {} },
