@@ -22,6 +22,15 @@ function fixture() {
 }
 
 describe('stock receipt costing and rejection paths', () => {
+  it('persists stock and its cost layer when no publisher is configured', async () => {
+    const f = fixture();
+    const receive = new ReceiveStock(f.inventory as any, undefined, f.capacity as any, f.products as any, f.costs as any);
+    await receive.execute('MILK', 2, 'cold-room', 125);
+    expect(f.inventory.save).toHaveBeenCalledWith(f.item);
+    expect(f.item.quantity.getValue()).toBe(12);
+    expect(f.costs.save).toHaveBeenCalledWith(expect.objectContaining({ originalQuantity: 2, unitCostCents: 125 }));
+  });
+
   it('persists exact receipt cost, tenant, purchase order, location and lot metadata', async () => {
     const f = fixture(); const expiry = new Date('2027-01-01');
     await f.receive().execute('MILK', 4, 'cold-room', 125, 'lot-a', expiry, 'store-a', 'PO-42');
@@ -60,6 +69,32 @@ describe('stock receipt costing and rejection paths', () => {
 });
 
 describe('stock dispatch costing and rejection paths', () => {
+  it.each(['product', 'variant'])('dispatches stock without consuming layers when the %s lookup is missing', async missing => {
+    const f = fixture();
+    if (missing === 'product') {
+      f.products.findBySku.mockResolvedValue(null);
+    } else {
+      f.product.findVariantBySku.mockReturnValue(null as any);
+    }
+    await f.dispatch().execute('MILK', 2, 'cold-room');
+    expect(f.item.quantity.getValue()).toBe(8);
+    expect(f.inventory.save).toHaveBeenCalledWith(f.item);
+    expect(f.costs.getActiveLayers).not.toHaveBeenCalled();
+    expect(f.costs.saveMany).not.toHaveBeenCalled();
+    expect(f.records.save).not.toHaveBeenCalled();
+  });
+
+  it('consumes layers when no dispatch record repository is configured', async () => {
+    const f = fixture();
+    const layer = f.layer('first', 5);
+    f.costs.getActiveLayers.mockResolvedValue([layer]);
+    const dispatch = new DispatchStock(f.inventory as any, undefined, undefined, undefined, f.products as any, f.costs as any);
+    await dispatch.execute('MILK', 2, 'cold-room');
+    expect(layer.remainingQuantity).toBe(3);
+    expect(f.costs.saveMany).toHaveBeenCalledWith([layer]);
+    expect(f.item.quantity.getValue()).toBe(8);
+  });
+
   it('consumes only the requested lot and records the consumed quantities', async () => {
     const f = fixture(); const other = f.layer('other', 8, 'lot-b'); const first = f.layer('first', 2); const second = f.layer('second', 5);
     f.costs.getActiveLayers.mockResolvedValue([other, first, second]);
