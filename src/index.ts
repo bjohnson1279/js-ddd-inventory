@@ -115,6 +115,7 @@ import { laborRouter } from "./infrastructure/http/routes/labor.routes";
 import reportRoutes from "./infrastructure/http/routes/report.routes";
 import canonicalRoutes from "./infrastructure/http/routes/canonical.routes";
 import { createCrdtRoutes, PrismaCrdtReplicaStore } from "./infrastructure/http/routes/crdt.routes";
+import { createAutonomousRoutes, PrismaAutonomousLogStore } from "./infrastructure/http/routes/autonomous.routes";
 import { loadCanonicalStorageConfig } from "./infrastructure/canonical/CanonicalStorageRuntime";
 import { WebSocketManager } from "./infrastructure/websocket/WebSocketManager";
 import { authMiddleware, requireRole, AuthenticatedRequest } from "./infrastructure/http/middleware/auth";
@@ -334,6 +335,7 @@ export const setupApp = (
   app.register(intercompanyRouter, { prefix: '/api/intercompany' });
   app.register(canonicalRoutes, { prefix: '/api/v1/canonical' });
   app.register(createCrdtRoutes(new PrismaCrdtReplicaStore(prisma)), { prefix: '/api/crdt' });
+  app.register(createAutonomousRoutes(new PrismaAutonomousLogStore(prisma)), { prefix: '/api/autonomous' });
   app.register(agingRouter, { prefix: '/api/aging' });
   app.register(sidecarIntelligenceRouter, { prefix: '/api' });
   app.register(visionRouter, { prefix: '/api/vision' });
