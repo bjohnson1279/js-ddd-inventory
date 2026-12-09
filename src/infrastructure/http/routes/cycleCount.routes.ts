@@ -6,15 +6,19 @@ import { ABCClassificationService } from '../../../domain/cycleCount/ABCClassifi
 import { RedisCacheService } from '../../cache/RedisCacheService';
 import crypto from 'crypto';
 import { getCanonicalRuntime } from '../../canonical/CanonicalStorageRuntime';
-import { CanonicalCycleCountHandler } from '../../canonical/CanonicalCycleCountHandler';
+import {
+  CanonicalCycleCountHandler,
+  cycleCountsUseCanonicalStorage,
+} from '../../canonical/CanonicalCycleCountHandler';
 
 /**
  * Cycle counts are scoped to the authenticated tenant (request.tenantId, set by authMiddleware).
  * A tenantId in the body never chooses where a count is written; one naming another tenant is
- * refused with 403. With STORAGE_MODE=canonical, list/start/submit persist to the shared
- * inventory.cycle_counts tables under forced RLS via CanonicalCycleCountRepository.
+ * refused with 403. With STORAGE_MODE=canonical set explicitly, list/start/submit persist to the
+ * shared inventory.cycle_counts tables under forced RLS via CanonicalCycleCountRepository.
  */
 function canonicalHandler(): CanonicalCycleCountHandler | null {
+  if (!cycleCountsUseCanonicalStorage()) return null;
   const runtime = getCanonicalRuntime();
   return runtime ? new CanonicalCycleCountHandler(runtime.cycleCounts) : null;
 }
