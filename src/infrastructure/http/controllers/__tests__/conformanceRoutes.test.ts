@@ -116,27 +116,35 @@ describe('Express conformance routes and controller coverage', () => {
   });
 
   test('cycleCountRoutes start, list, and submit cycle counts in memory fallback', async () => {
-    const app = Fastify();
-    app.decorateRequest('tenantId', 't-cc');
-    await app.register(cycleCountRouter, { prefix: '/api/cycle-counts' });
-    await app.ready();
+    // Legacy path under test; a postgres DATABASE_URL alone would select canonical storage.
+    const savedStorageMode = process.env.STORAGE_MODE;
+    process.env.STORAGE_MODE = 'legacy';
+    try {
+      const app = Fastify();
+      app.decorateRequest('tenantId', 't-cc');
+      await app.register(cycleCountRouter, { prefix: '/api/cycle-counts' });
+      await app.ready();
 
-    const startRes = await request(app.server)
-      .post('/api/cycle-counts/start')
-      .send({ name: 'Unit Count', locationId: 'default', isBlindCount: false });
-    expect([200, 201]).toContain(startRes.status);
-    const id = startRes.body.id;
-    expect(id).toBeDefined();
+      const startRes = await request(app.server)
+        .post('/api/cycle-counts/start')
+        .send({ name: 'Unit Count', locationId: 'default', isBlindCount: false });
+      expect([200, 201]).toContain(startRes.status);
+      const id = startRes.body.id;
+      expect(id).toBeDefined();
 
-    const listRes = await request(app.server).get('/api/cycle-counts');
-    expect(listRes.status).toBe(200);
+      const listRes = await request(app.server).get('/api/cycle-counts');
+      expect(listRes.status).toBe(200);
 
-    jest.spyOn(prisma.inventoryModel, 'updateMany').mockResolvedValue({ count: 1 } as any);
-    const submitRes = await request(app.server)
-      .post('/api/cycle-counts/submit')
-      .send({ id, countedLines: [{ sku: 'SKU-CC', locationId: 'default', countedQuantity: 8 }] });
-    expect(submitRes.status).toBe(200);
+      jest.spyOn(prisma.inventoryModel, 'updateMany').mockResolvedValue({ count: 1 } as any);
+      const submitRes = await request(app.server)
+        .post('/api/cycle-counts/submit')
+        .send({ id, countedLines: [{ sku: 'SKU-CC', locationId: 'default', countedQuantity: 8 }] });
+      expect(submitRes.status).toBe(200);
 
-    await app.close();
+      await app.close();
+    } finally {
+      if (savedStorageMode === undefined) delete process.env.STORAGE_MODE;
+      else process.env.STORAGE_MODE = savedStorageMode;
+    }
   });
 });

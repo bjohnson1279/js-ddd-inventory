@@ -5,6 +5,24 @@ import { CycleCountScheduler } from '../../../domain/cycleCount/CycleCountSchedu
 import { ABCClassificationService } from '../../../domain/cycleCount/ABCClassificationService';
 import { RedisCacheService } from '../../cache/RedisCacheService';
 import crypto from 'crypto';
+import { getCanonicalRuntime } from '../../canonical/CanonicalStorageRuntime';
+import { CanonicalCycleCountHandler } from '../../canonical/CanonicalCycleCountHandler';
+
+/**
+ * Cycle counts are scoped to the authenticated tenant (request.tenantId, set by authMiddleware).
+ * A tenantId in the body never chooses where a count is written; one naming another tenant is
+ * refused with 403. With STORAGE_MODE=canonical, list/start/submit persist to the shared
+ * inventory.cycle_counts tables under forced RLS via CanonicalCycleCountRepository.
+ */
+function canonicalHandler(): CanonicalCycleCountHandler | null {
+  const runtime = getCanonicalRuntime();
+  return runtime ? new CanonicalCycleCountHandler(runtime.cycleCounts) : null;
+}
+
+function bodyTenantMismatch(request: any, body: any): boolean {
+  const claimed = body?.tenantId ?? body?.tenant_id;
+  return Boolean(request.tenantId && claimed && claimed !== request.tenantId);
+}
 
 export const cycleCountRouter: FastifyPluginAsync = async (fastify) => {
 
@@ -14,6 +32,11 @@ const scheduler = new CycleCountScheduler();
 const inMemoryCycleCounts = new Map<string, any>();
 
 fastify.get('/', async (request: any, reply: any) => {
+  const canonical = canonicalHandler();
+  if (canonical) {
+    const out = await canonical.list(request.tenantId);
+    return reply.status(out.status).send(out.body);
+  }
   try {
     const tenantId = request.tenantId || (request.query as any)?.tenantId || 'DEFAULT';
     try {
@@ -31,9 +54,17 @@ fastify.get('/', async (request: any, reply: any) => {
 });
 
 fastify.post('/start', async (request: any, reply: any) => {
+  const canonical = canonicalHandler();
+  if (canonical) {
+    const out = await canonical.start(request.tenantId, request.body || {}, request.user?.id ?? null);
+    return reply.status(out.status).send(out.body);
+  }
   try {
     const body = (request.body as any) || {};
-    const tenantId = body.tenantId || request.tenantId || 'DEFAULT';
+    if (bodyTenantMismatch(request, body)) {
+      return reply.status(403).send({ error: 'Tenant ID mismatch' });
+    }
+    const tenantId = request.tenantId || body.tenantId || 'DEFAULT';
     const record = {
       id: crypto.randomUUID(),
       tenantId,
@@ -65,10 +96,18 @@ fastify.post('/start', async (request: any, reply: any) => {
 });
 
 fastify.post('/submit', async (request: any, reply: any) => {
+  const canonical = canonicalHandler();
+  if (canonical) {
+    const out = await canonical.submit(request.tenantId, request.body || {});
+    return reply.status(out.status).send(out.body);
+  }
   try {
     const body = (request.body as any) || {};
+    if (bodyTenantMismatch(request, body)) {
+      return reply.status(403).send({ error: 'Tenant ID mismatch' });
+    }
     const lines = Array.isArray(body.countedLines) ? body.countedLines : [];
-    const tenantId = body.tenantId || request.tenantId || 'DEFAULT';
+    const tenantId = request.tenantId || body.tenantId || 'DEFAULT';
     for (const line of lines) {
       const sku = line.sku;
       const countedQty = Number(line.countedQuantity);
@@ -83,10 +122,10 @@ fastify.post('/submit', async (request: any, reply: any) => {
     RedisCacheService.getInstance().invalidatePattern(`stock:${tenantId}:*`);
     if (body.id) {
       const mem = inMemoryCycleCounts.get(body.id);
-      if (mem) mem.status = 'COMPLETED';
+      if (mem && mem.tenantId === tenantId) mem.status = 'COMPLETED';
       try {
         await (prisma as any).cycleCountRecordModel.updateMany({
-          where: { id: body.id },
+          where: { id: body.id, tenantId },
           data: { status: 'COMPLETED' },
         });
       } catch {}

@@ -98,6 +98,16 @@ describe('Express/Fastify Phase 15-19 Route Plugins', () => {
   });
 
   describe('cycleCountRouter', () => {
+    // These cases cover the legacy path; a postgres DATABASE_URL alone would select canonical storage.
+    const savedStorageMode = process.env.STORAGE_MODE;
+    beforeEach(() => {
+      process.env.STORAGE_MODE = 'legacy';
+    });
+    afterEach(() => {
+      if (savedStorageMode === undefined) delete process.env.STORAGE_MODE;
+      else process.env.STORAGE_MODE = savedStorageMode;
+    });
+
     it('starts, lists, submits, creates plans, schedules audits, and classifies ABC', async () => {
       const routes = await registerRoutes(cycleCountRouter);
       (prisma as any).cycleCountRecordModel = {
