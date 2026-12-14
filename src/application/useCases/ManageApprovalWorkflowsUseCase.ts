@@ -28,6 +28,8 @@ export class ManageApprovalWorkflowsUseCase {
 
   async updateWorkflow(tenantId: string, workflowId: string, config: any): Promise<any> {
     const configStr = typeof config === 'string' ? config : JSON.stringify(config);
+    const wf = await prisma.approvalWorkflowModel.findFirst({ where: { id: workflowId, tenantId } });
+    if (!wf) throw new Error("Workflow not found");
     return await prisma.approvalWorkflowModel.update({
       where: { id: workflowId },
       data: { config: configStr }
@@ -35,7 +37,7 @@ export class ManageApprovalWorkflowsUseCase {
   }
 
   async toggleWorkflow(tenantId: string, workflowId: string): Promise<any> {
-    const wf = await prisma.approvalWorkflowModel.findUnique({ where: { id: workflowId } });
+    const wf = await prisma.approvalWorkflowModel.findFirst({ where: { id: workflowId, tenantId } });
     if (!wf) throw new Error("Workflow not found");
     
     return await prisma.approvalWorkflowModel.update({
