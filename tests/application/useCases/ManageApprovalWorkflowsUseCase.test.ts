@@ -7,6 +7,7 @@ jest.mock('../../../src/infrastructure/database/prisma', () => ({
       create: jest.fn(),
       update: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
     },
     approvalRequestModel: {
       findMany: jest.fn(),
@@ -96,6 +97,7 @@ describe('ManageApprovalWorkflowsUseCase', () => {
     it('should update workflow with config string', async () => {
       const workflowId = 'wf-1';
       const config = '{"key":"val2"}';
+      (prisma.approvalWorkflowModel.findFirst as jest.Mock).mockResolvedValue({ id: workflowId });
       (prisma.approvalWorkflowModel.update as jest.Mock).mockResolvedValue({ id: workflowId });
 
       const result = await useCase.updateWorkflow(tenantId, workflowId, config);
@@ -110,6 +112,7 @@ describe('ManageApprovalWorkflowsUseCase', () => {
     it('should update workflow with config object', async () => {
       const workflowId = 'wf-1';
       const config = { key: 'val2' };
+      (prisma.approvalWorkflowModel.findFirst as jest.Mock).mockResolvedValue({ id: workflowId });
       (prisma.approvalWorkflowModel.update as jest.Mock).mockResolvedValue({ id: workflowId });
 
       const result = await useCase.updateWorkflow(tenantId, workflowId, config);
@@ -124,12 +127,12 @@ describe('ManageApprovalWorkflowsUseCase', () => {
   describe('toggleWorkflow', () => {
     it('should toggle workflow isActive flag', async () => {
       const workflowId = 'wf-1';
-      (prisma.approvalWorkflowModel.findUnique as jest.Mock).mockResolvedValue({ id: workflowId, isActive: true });
+      (prisma.approvalWorkflowModel.findFirst as jest.Mock).mockResolvedValue({ id: workflowId, isActive: true });
       (prisma.approvalWorkflowModel.update as jest.Mock).mockResolvedValue({ id: workflowId, isActive: false });
 
       const result = await useCase.toggleWorkflow(tenantId, workflowId);
 
-      expect(prisma.approvalWorkflowModel.findUnique).toHaveBeenCalledWith({ where: { id: workflowId } });
+      expect(prisma.approvalWorkflowModel.findFirst).toHaveBeenCalledWith({ where: { id: workflowId, tenantId } });
       expect(prisma.approvalWorkflowModel.update).toHaveBeenCalledWith({
         where: { id: workflowId },
         data: { isActive: false },
@@ -139,9 +142,16 @@ describe('ManageApprovalWorkflowsUseCase', () => {
 
     it('should throw an error if workflow is not found', async () => {
       const workflowId = 'wf-1';
-      (prisma.approvalWorkflowModel.findUnique as jest.Mock).mockResolvedValue(null);
+      (prisma.approvalWorkflowModel.findFirst as jest.Mock).mockResolvedValue(null);
 
       await expect(useCase.toggleWorkflow(tenantId, workflowId)).rejects.toThrow("Workflow not found");
+    });
+
+    it('should not toggle a workflow owned by another tenant', async () => {
+      (prisma.approvalWorkflowModel.findFirst as jest.Mock).mockResolvedValue(null);
+
+      await expect(useCase.toggleWorkflow(tenantId, 'other-tenant-wf')).rejects.toThrow("Workflow not found");
+      expect(prisma.approvalWorkflowModel.update).not.toHaveBeenCalled();
     });
   });
 
