@@ -25,6 +25,12 @@ function canonicalHandler(): CanonicalApprovalHandler | null {
 
 const actorOf = (request: any): string | null => request.user?.id ?? null;
 
+/** The token's role plus any `roles` claim; a decider must hold one of the current step's approverRoles. */
+const rolesOf = (request: any): string[] => {
+  const user = request.user ?? {};
+  return [user.role, ...(Array.isArray(user.roles) ? user.roles : [])].filter((r) => typeof r === 'string' && r !== '');
+};
+
 const router: FastifyPluginAsync = async (fastify) => {
 
 const workflowService = new ApprovalWorkflowService(prisma as any);
@@ -155,7 +161,7 @@ fastify.get("/:id", { preHandler: [requirePermission('approval', 'view')] }, asy
 fastify.post("/:id/decide", { preHandler: [requirePermission('approval', 'manage')] }, async (request: any, reply: any) => {
   const canonical = canonicalHandler();
   if (canonical) {
-    const out = await canonical.decide(request.tenantId, actorOf(request), request.params.id, request.body || {});
+    const out = await canonical.decide(request.tenantId, actorOf(request), rolesOf(request), request.params.id, request.body || {});
     return reply.status(out.status).send(out.body);
   }
   try {

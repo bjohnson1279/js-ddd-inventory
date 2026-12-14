@@ -13,6 +13,8 @@ export interface AuthenticatedRequest extends FastifyRequest {
   user?: {
     id: string;
     role: string;
+    /** Any additional roles the token lists in a `roles` claim. */
+    roles?: string[];
     permissions?: string[];
     email?: string;
     tenantId?: string;
@@ -75,6 +77,7 @@ export function authMiddleware(request: AuthenticatedRequest, reply: any, next: 
   request.user = {
     id: decoded.actorId || decoded.userId,
     role: decoded.role || "viewer",
+    roles: Array.isArray(decoded.roles) ? decoded.roles.filter((r: unknown) => typeof r === "string") : [],
     permissions: decoded.permissions || [],
     email: decoded.email,
     tenantId
