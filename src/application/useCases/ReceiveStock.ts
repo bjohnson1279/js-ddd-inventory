@@ -7,6 +7,7 @@ import { WMSCapacityService } from "../../domain/services/WMSCapacityService";
 import { ICostLayerRepository } from "../../domain/repositories/ICostLayerRepository";
 import { IProductRepository } from "../../domain/repositories/IProductRepository";
 import { InventoryCostLayer } from "../../domain/accounting/entities/InventoryCostLayer";
+import { normalizeTenantId, requireTenantId } from "../../infrastructure/database/tenantContext";
 
 export class ReceiveStock {
   constructor(
@@ -60,7 +61,7 @@ export class ReceiveStock {
       layer = new InventoryCostLayer(
         layerId,
         variant.id,
-        tenantId || "default-tenant",
+        normalizeTenantId(tenantId) ?? requireTenantId(),
         amount,
         unitCostCents,
         new Date(),

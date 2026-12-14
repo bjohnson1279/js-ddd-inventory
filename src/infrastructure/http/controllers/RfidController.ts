@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply, FastifyPluginAsync } from "fastify";
 import { prisma } from "../../database/prisma";
 import * as mqtt from "mqtt";
 import { Logger } from "../../logging/logger";
+import { requireTenantId } from "../../database/tenantContext";
 
 export class RfidController {
   static async list(request: any, reply: any) {
@@ -48,7 +49,7 @@ export class RfidController {
         return reply.status(400).send({ error: "Missing required fields: locationId, tags (array of EPC strings)" });
       }
 
-      const tenantId = (request as any).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as any);
       const client = mqtt.connect(process.env.MQTT_URL || "mqtt://localhost:1883");
       const payload = {
         locationId,

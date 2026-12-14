@@ -4,6 +4,7 @@ import { InventoryItem } from '../../../src/domain/aggregates/InventoryItem';
 import { InventoryCostLayer } from '../../../src/domain/accounting/entities/InventoryCostLayer';
 import { SKU } from '../../../src/domain/valueObjects/SKU';
 import { Quantity } from '../../../src/domain/valueObjects/Quantity';
+import { tenantLocalStorage } from '../../../src/infrastructure/database/tenantContext';
 
 function fixture() {
   const item = InventoryItem.create('stock-1', SKU.create('MILK'), 'cold-room', Quantity.create(10));
@@ -25,10 +26,18 @@ describe('stock receipt costing and rejection paths', () => {
   it('persists stock and its cost layer when no publisher is configured', async () => {
     const f = fixture();
     const receive = new ReceiveStock(f.inventory as any, undefined, f.capacity as any, f.products as any, f.costs as any);
-    await receive.execute('MILK', 2, 'cold-room', 125);
+    // Tenant from the request context when the caller does not pass one.
+    await tenantLocalStorage.run('store-ctx', () => receive.execute('MILK', 2, 'cold-room', 125));
     expect(f.inventory.save).toHaveBeenCalledWith(f.item);
     expect(f.item.quantity.getValue()).toBe(12);
-    expect(f.costs.save).toHaveBeenCalledWith(expect.objectContaining({ originalQuantity: 2, unitCostCents: 125 }));
+    expect(f.costs.save).toHaveBeenCalledWith(expect.objectContaining({ originalQuantity: 2, unitCostCents: 125, tenantId: 'store-ctx' }));
+  });
+
+  it('rejects a priced receipt with no tenant before changing stock', async () => {
+    const f = fixture();
+    await expect(f.receive().execute('MILK', 2, 'cold-room', 125)).rejects.toThrow(/tenant context is missing/);
+    expect(f.item.quantity.getValue()).toBe(10); expect(f.inventory.save).not.toHaveBeenCalled();
+    expect(f.costs.save).not.toHaveBeenCalled(); expect(f.publisher.publishStockLevel).not.toHaveBeenCalled();
   });
 
   it('persists exact receipt cost, tenant, purchase order, location and lot metadata', async () => {
@@ -41,8 +50,8 @@ describe('stock receipt costing and rejection paths', () => {
     expect(f.publisher.publishStockLevel).toHaveBeenCalledWith(expect.any(SKU), Quantity.create(14));
   });
   it('records a zero-cost direct receipt rather than dropping its layer', async () => {
-    const f = fixture(); await f.receive().execute('MILK', 1, 'cold-room', 0);
-    expect(f.costs.save).toHaveBeenCalledWith(expect.objectContaining({ unitCostCents: 0, purchaseOrderId: 'DIRECT-RECEIPT' }));
+    const f = fixture(); await f.receive().execute('MILK', 1, 'cold-room', 0, undefined, undefined, 'store-a');
+    expect(f.costs.save).toHaveBeenCalledWith(expect.objectContaining({ unitCostCents: 0, purchaseOrderId: 'DIRECT-RECEIPT', tenantId: 'store-a' }));
   });
   it('does not create an invented cost layer when the receipt is unpriced', async () => {
     const f = fixture(); await f.receive().execute('MILK', 2, 'cold-room');
@@ -63,7 +72,7 @@ describe('stock receipt costing and rejection paths', () => {
   });
   it('propagates stock persistence errors without publishing a layer or external update', async () => {
     const f = fixture(); f.inventory.save.mockRejectedValue(new Error('Concurrent modification'));
-    await expect(f.receive().execute('MILK', 4, 'cold-room', 125)).rejects.toThrow('Concurrent modification');
+    await expect(f.receive().execute('MILK', 4, 'cold-room', 125, undefined, undefined, 'store-a')).rejects.toThrow('Concurrent modification');
     expect(f.costs.save).not.toHaveBeenCalled(); expect(f.publisher.publishStockLevel).not.toHaveBeenCalled();
   });
 });

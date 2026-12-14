@@ -3,11 +3,12 @@ import { prisma } from "../../database/prisma";
 import { Logger } from "../../../infrastructure/logging/logger";
 import { AuthenticatedRequest } from "../middleware/auth";
 import { ManageRolesUseCase } from "../../../application/useCases/ManageRolesUseCase";
+import { requireTenantId } from "../../database/tenantContext";
 
 export class RoleController {
   static async listRoles(request: AuthenticatedRequest, reply: any) {
     try {
-      const tenantId = request.tenantId || "tenant-1";
+      const tenantId = requireTenantId(request);
       const roles = await prisma.roleModel.findMany({
         where: {
           OR: [
@@ -45,7 +46,7 @@ export class RoleController {
 
   static async createRole(request: AuthenticatedRequest, reply: any) {
     try {
-      const tenantId = request.tenantId || "tenant-1";
+      const tenantId = requireTenantId(request);
       const { name, description, permissionIds } = (request.body as any);
 
       const result = await ManageRolesUseCase.createCustomRole(tenantId, name, description, permissionIds);

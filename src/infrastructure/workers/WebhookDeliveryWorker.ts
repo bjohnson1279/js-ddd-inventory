@@ -216,8 +216,9 @@ export class WebhookDeliveryWorker {
           });
 
           // Broadcast webhook failure
-          const tenantId = delivery.tenantId || "tenant-1";
-          WebSocketManager.broadcastToTenant(tenantId, {
+          // tenant_id is NOT NULL on deliveries; never broadcast to a guessed tenant.
+          const tenantId = delivery.tenantId;
+          if (tenantId) WebSocketManager.broadcastToTenant(tenantId, {
             type: "webhook_failed",
             id: delivery.id,
             subscriptionId: delivery.subscriptionId,

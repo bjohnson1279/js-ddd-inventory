@@ -5,6 +5,7 @@ import { runWithTrace, generateTraceId } from "../telemetry/traceContext";
 import { prisma } from "../database/prisma";
 import { Logger } from "../../infrastructure/logging/logger";
 import { RedisCacheService } from "../cache/RedisCacheService";
+import { normalizeTenantId } from "../database/tenantContext";
 
 
 export class OutboxProcessor {
@@ -31,6 +32,13 @@ export class OutboxProcessor {
       clearInterval(this.intervalId);
       this.intervalId = null;
     }
+  }
+
+  /** Reads the tenant from an event payload; tenantId may be a string or a { value } value object. */
+  static extractTenantId(payload: any): string | undefined {
+    const raw = payload?.tenantId;
+    const candidate = raw && typeof raw === "object" ? raw.value : raw;
+    return normalizeTenantId(candidate);
   }
 
   public async processPending(): Promise<void> {
@@ -62,44 +70,47 @@ export class OutboxProcessor {
               await this.messageBroker.publish(record.eventName, eventInstance);
             }
 
-            let eventTenantId = "tenant-1";
-            try {
-              const payloadObj = JSON.parse(record.payload);
-              eventTenantId = payloadObj?.tenantId || (payloadObj?.tenantId && typeof payloadObj.tenantId === "object" ? payloadObj.tenantId.value : payloadObj?.tenantId) || "tenant-1";
-            } catch (e) {}
-
-            try {
-              RedisCacheService.getInstance().invalidatePattern(`*${eventTenantId}*`);
-            } catch (e) {}
-
-
-            try {
-              const subscriptions = await prisma.webhookSubscriptionModel.findMany({
-                where: {
-                  tenantId: eventTenantId,
-                  isActive: true,
-                  eventTypes: {
-                    has: record.eventName
-                  }
-                }
+            // Tenant-scoped side effects (cache invalidation, webhook fan-out)
+            // only run when the event names its tenant. There is no default tenant.
+            const eventTenantId = OutboxProcessor.extractTenantId(parsed);
+            if (!eventTenantId) {
+              Logger.warn({
+                context: "OutboxProcessor",
+                message: `Outbox event ${record.id} (${record.eventName}) has no tenantId; skipping tenant-scoped cache invalidation and webhook fan-out`,
               });
+            } else {
+              try {
+                RedisCacheService.getInstance().invalidatePattern(`*${eventTenantId}*`);
+              } catch (e) {}
 
-              if (subscriptions.length > 0) {
-                // ⚡ Bolt: Used createMany to batch insert webhook deliveries in a single query
-                // instead of executing N concurrent create queries via Promise.all
-                await prisma.webhookDeliveryModel.createMany({
-                  data: subscriptions.map((sub: any) => ({
+              try {
+                const subscriptions = await prisma.webhookSubscriptionModel.findMany({
+                  where: {
                     tenantId: eventTenantId,
-                    subscriptionId: sub.id,
-                    eventType: record.eventName,
-                    payload: record.payload,
-                    status: "Pending",
-                    attempts: 0,
-                    nextAttemptAt: new Date()
-                  }))
+                    isActive: true,
+                    eventTypes: {
+                      has: record.eventName
+                    }
+                  }
                 });
-              }
-            } catch (e) {}
+
+                if (subscriptions.length > 0) {
+                  // ⚡ Bolt: Used createMany to batch insert webhook deliveries in a single query
+                  // instead of executing N concurrent create queries via Promise.all
+                  await prisma.webhookDeliveryModel.createMany({
+                    data: subscriptions.map((sub: any) => ({
+                      tenantId: eventTenantId,
+                      subscriptionId: sub.id,
+                      eventType: record.eventName,
+                      payload: record.payload,
+                      status: "Pending",
+                      attempts: 0,
+                      nextAttemptAt: new Date()
+                    }))
+                  });
+                }
+              } catch (e) {}
+            }
 
             // Collect successfully processed IDs
             processedIds.push(record.id);

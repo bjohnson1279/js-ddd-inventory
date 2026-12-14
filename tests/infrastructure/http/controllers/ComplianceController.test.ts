@@ -34,8 +34,8 @@ describe("ComplianceController", () => {
   });
 
   describe("list", () => {
-    it("should process string tenantId correctly", async () => {
-      mockReq.query = { tenantId: "tenant-123" };
+    it("scopes the ledger to the authenticated tenant", async () => {
+      mockReq.tenantId = "tenant-123";
       await ComplianceController.list(mockReq as Request, mockRes as Response);
 
       expect(prisma.complianceLedgerModel.findMany).toHaveBeenCalledWith(
@@ -45,49 +45,49 @@ describe("ComplianceController", () => {
       );
     });
 
-    it("should ignore object tenantId to prevent parameter pollution", async () => {
-      mockReq.query = { tenantId: { not: "tenant-123" } } as any;
+    it("ignores a tenantId query parameter naming another tenant", async () => {
+      mockReq.tenantId = "tenant-123";
+      mockReq.query = { tenantId: "tenant-456" };
       await ComplianceController.list(mockReq as Request, mockRes as Response);
 
       expect(prisma.complianceLedgerModel.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: undefined,
+          where: { tenantId: "tenant-123" },
         })
       );
     });
 
-    it("should ignore array tenantId to prevent parameter pollution", async () => {
+    it("never lists every tenant's ledger when the tenant is missing", async () => {
       mockReq.query = { tenantId: ["tenant-123", "tenant-456"] } as any;
       await ComplianceController.list(mockReq as Request, mockRes as Response);
 
-      expect(prisma.complianceLedgerModel.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: undefined,
-        })
-      );
+      expect(prisma.complianceLedgerModel.findMany).not.toHaveBeenCalled();
+      expect(mockRes.status).toHaveBeenCalledWith(500);
     });
   });
 
   describe("verify", () => {
-    it("should process string tenantId correctly", async () => {
-      mockReq.query = { tenantId: "tenant-123" };
+    it("validates the authenticated tenant's ledger", async () => {
+      mockReq.tenantId = "tenant-123";
       await ComplianceController.verify(mockReq as Request, mockRes as Response);
 
       expect(ComplianceLedgerService.validateLedger).toHaveBeenCalledWith("tenant-123");
     });
 
-    it("should ignore object tenantId to prevent parameter pollution", async () => {
+    it("ignores a tenantId query parameter naming another tenant", async () => {
+      mockReq.tenantId = "tenant-123";
+      mockReq.query = { tenantId: "tenant-456" };
+      await ComplianceController.verify(mockReq as Request, mockRes as Response);
+
+      expect(ComplianceLedgerService.validateLedger).toHaveBeenCalledWith("tenant-123");
+    });
+
+    it("does not validate without a tenant", async () => {
       mockReq.query = { tenantId: { not: "tenant-123" } } as any;
       await ComplianceController.verify(mockReq as Request, mockRes as Response);
 
-      expect(ComplianceLedgerService.validateLedger).toHaveBeenCalledWith(undefined);
-    });
-
-    it("should ignore array tenantId to prevent parameter pollution", async () => {
-      mockReq.query = { tenantId: ["tenant-123", "tenant-456"] } as any;
-      await ComplianceController.verify(mockReq as Request, mockRes as Response);
-
-      expect(ComplianceLedgerService.validateLedger).toHaveBeenCalledWith(undefined);
+      expect(ComplianceLedgerService.validateLedger).not.toHaveBeenCalled();
+      expect(mockRes.status).toHaveBeenCalledWith(500);
     });
   });
 });

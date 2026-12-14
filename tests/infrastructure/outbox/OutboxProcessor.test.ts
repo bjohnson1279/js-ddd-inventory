@@ -63,6 +63,28 @@ describe("Transactional Outbox Pattern", () => {
     expect(handledEvents[0].sku).toBe("SKU-TEST");
   });
 
+  it("reads an event's tenant from its payload and never invents one", () => {
+    expect(OutboxProcessor.extractTenantId({ tenantId: "tenant-a" })).toBe("tenant-a");
+    expect(OutboxProcessor.extractTenantId({ tenantId: { value: "tenant-b" } })).toBe("tenant-b");
+    expect(OutboxProcessor.extractTenantId({})).toBeUndefined();
+    expect(OutboxProcessor.extractTenantId({ tenantId: "" })).toBeUndefined();
+    expect(OutboxProcessor.extractTenantId(null)).toBeUndefined();
+  });
+
+  it("still processes an event without a tenant, skipping tenant-scoped fan-out", async () => {
+    const item = InventoryItem.create("item-1", SKU.create("SKU-TEST"), Quantity.create(1));
+    item.dispatchStock(Quantity.create(1));
+    await inventoryRepo.save(item);
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    await processor.processPending();
+
+    expect(outboxRepo.entries[0].processedAt).not.toBeNull();
+    expect(handledEvents.length).toBe(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("has no tenantId"));
+    warn.mockRestore();
+  });
+
   it("should record failures and increment attempts if handling throws an error", async () => {
     // Suppress expected console.error logs for this test
     const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});

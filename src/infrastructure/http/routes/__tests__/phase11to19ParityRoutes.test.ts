@@ -57,7 +57,7 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
       const routes = await registerRoutes(sidecarIntelligenceRouter);
 
       const sim = makeReply();
-      await routes['POST /digital-twin/simulate']({ body: { warehouseId: 'WH-9', orderWaveCount: 8, activePickersCount: 6 } }, sim.reply);
+      await routes['POST /digital-twin/simulate']({ tenantId: 't1', body: { warehouseId: 'WH-9', orderWaveCount: 8, activePickersCount: 6 } }, sim.reply);
       expect(sim.res.statusCode).toBe(200);
       expect(sim.res.body.scenarioId).toBe('SIM-SIDECAR');
       expect(fetchMock).toHaveBeenCalledWith(
@@ -66,11 +66,11 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
       );
 
       const cop = makeReply();
-      await routes['POST /copilot/query']({ body: { query: 'reorder alerts' }, tenantId: 't1' }, cop.reply);
+      await routes['POST /copilot/query']({ tenantId: 't1', body: { query: 'reorder alerts' } }, cop.reply);
       expect(cop.res.body.intent).toBe('SIDECAR_INTENT');
 
       const esg = makeReply();
-      await routes['GET /sustainability/emissions-report']({ query: { tenantId: 't1' } }, esg.reply);
+      await routes['GET /sustainability/emissions-report']({ tenantId: 't1', query: {} }, esg.reply);
       expect(esg.res.body.totalEmissionsCo2eKg).toBe(999);
     });
 
@@ -79,12 +79,12 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
       const routes = await registerRoutes(sidecarIntelligenceRouter);
 
       const sim = makeReply();
-      await routes['POST /digital-twin/simulate']({ body: { orderWaveCount: 4, activePickersCount: 10 } }, sim.reply);
+      await routes['POST /digital-twin/simulate']({ tenantId: 't1', body: { orderWaveCount: 4, activePickersCount: 10 } }, sim.reply);
       expect(sim.res.body.totalOrdersProcessed).toBe(100);
       expect(sim.res.body.source).toBe('local_fallback');
 
       const cop = makeReply();
-      await routes['POST /copilot/query']({ body: {} }, cop.reply);
+      await routes['POST /copilot/query']({ tenantId: 't1', body: {} }, cop.reply);
       expect(cop.res.body.source).toBe('local_fallback');
 
       (prisma as any).esgEmissionsRecord = {
@@ -94,7 +94,7 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
         ]),
       };
       const esgDb = makeReply();
-      await routes['GET /sustainability/emissions-report']({ query: { tenantId: 't-db' } }, esgDb.reply);
+      await routes['GET /sustainability/emissions-report']({ tenantId: 't-db', query: {} }, esgDb.reply);
       expect(esgDb.res.body.totalEmissionsCo2eKg).toBe(150);
       expect(esgDb.res.body.source).toBe('database');
 
@@ -102,7 +102,7 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
         findMany: jest.fn().mockResolvedValueOnce([]),
       };
       const esgFallback = makeReply();
-      await routes['GET /sustainability/emissions-report']({ query: {} }, esgFallback.reply);
+      await routes['GET /sustainability/emissions-report']({ tenantId: 't1', query: {} }, esgFallback.reply);
       expect(esgFallback.res.body.source).toBe('local_fallback');
     });
   });
@@ -112,16 +112,16 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
       const routes = await registerRoutes(visionRouter);
 
       const bad = makeReply();
-      await routes['POST /inspect']({ body: {} }, bad.reply);
+      await routes['POST /inspect']({ tenantId: 't1', body: {} }, bad.reply);
       expect(bad.res.statusCode).toBe(400);
 
       const ok = makeReply();
-      await routes['POST /inspect']({ body: { tenantId: 't1', dockStationId: 'DOCK-A', imageUrl: 'https://img/box-ok.jpg' } }, ok.reply);
+      await routes['POST /inspect']({ tenantId: 't1', body: { dockStationId: 'DOCK-A', imageUrl: 'https://img/box-ok.jpg' } }, ok.reply);
       expect(ok.res.statusCode).toBe(200);
       expect(ok.res.body.status).toBe('PASSED');
 
       const dmg = makeReply();
-      await routes['POST /inspect']({ body: { imageUrl: 'https://img/damaged-box.jpg' } }, dmg.reply);
+      await routes['POST /inspect']({ tenantId: 't1', body: { imageUrl: 'https://img/damaged-box.jpg' } }, dmg.reply);
       expect(dmg.res.statusCode).toBe(200);
       expect(dmg.res.body.status).toBe('FLAGGED');
       expect(dmg.res.body.result.anomaliesDetected).toContain('CRUSHED_CORNER');
@@ -133,7 +133,7 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
       const routes = await registerRoutes(yieldRouter);
 
       const bad = makeReply();
-      await routes['POST /recommend-markdown']({ body: {} }, bad.reply);
+      await routes['POST /recommend-markdown']({ tenantId: 't1', body: {} }, bad.reply);
       expect(bad.res.statusCode).toBe(400);
 
       const md = makeReply();
@@ -169,11 +169,11 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
       const routes = await registerRoutes(laborRouter);
 
       const badKpi = makeReply();
-      await routes['POST /kpi']({ body: {} }, badKpi.reply);
+      await routes['POST /kpi']({ tenantId: 't1', body: {} }, badKpi.reply);
       expect(badKpi.res.statusCode).toBe(400);
 
       const badDate = makeReply();
-      await routes['POST /kpi']({ body: { operatorId: 'op-1', targetDate: 'invalid' } }, badDate.reply);
+      await routes['POST /kpi']({ tenantId: 't1', body: { operatorId: 'op-1', targetDate: 'invalid' } }, badDate.reply);
       expect(badDate.res.statusCode).toBe(400);
 
       const kpi = makeReply();
@@ -186,7 +186,7 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
       expect(kpi.res.body.cycleCountAccuracyPercent).toBe(95);
 
       const badStaff = makeReply();
-      await routes['POST /predict-staffing']({ body: { targetDate: 'invalid' } }, badStaff.reply);
+      await routes['POST /predict-staffing']({ tenantId: 't1', body: { targetDate: 'invalid' } }, badStaff.reply);
       expect(badStaff.res.statusCode).toBe(400);
 
       const staff = makeReply();
@@ -200,13 +200,13 @@ describe('Express Phase 11 & 17-19 Parity Routes', () => {
       const findMany = jest.fn().mockResolvedValueOnce([{ id: 'sh-1', tenantId: 't1', status: 'SCHEDULED' }]);
       (prisma as any).laborShift = { findMany };
       const shifts = makeReply();
-      await routes['GET /shifts']({ query: { tenantId: 't1' } }, shifts.reply);
+      await routes['GET /shifts']({ tenantId: 't1', query: {} }, shifts.reply);
       expect(shifts.res.statusCode).toBe(200);
       expect(shifts.res.body).toHaveLength(1);
 
       findMany.mockRejectedValueOnce(new Error('db err'));
       const shiftsErr = makeReply();
-      await routes['GET /shifts']({ query: {} }, shiftsErr.reply);
+      await routes['GET /shifts']({ tenantId: 't1', query: {} }, shiftsErr.reply);
       expect(shiftsErr.res.statusCode).toBe(500);
     });
   });

@@ -102,13 +102,20 @@ describe("WebhookSubscriptionController", () => {
     (prisma.webhookSubscriptionModel.findUnique as jest.Mock).mockResolvedValueOnce({ id: "s1", tenantId: "tenant-1" });
     (prisma.webhookSubscriptionModel.update as jest.Mock).mockResolvedValueOnce({ id: "s1" });
     const rPartial = makeReply();
-    await WebhookSubscriptionController.update({ params: { id: "s1" }, body: {} } as any, rPartial);
+    await WebhookSubscriptionController.update({ tenantId: "tenant-1", params: { id: "s1" }, body: {} } as any, rPartial);
     expect(rPartial.statusCode).toBe(200);
 
     (prisma.webhookSubscriptionModel.findUnique as jest.Mock).mockRejectedValueOnce(new Error("boom"));
     const r500 = makeReply();
-    await WebhookSubscriptionController.update({ params: { id: "s1" }, body: {} } as any, r500);
+    await WebhookSubscriptionController.update({ tenantId: "t1", params: { id: "s1" }, body: {} } as any, r500);
     expect(r500.statusCode).toBe(500);
+
+    // No authenticated tenant: refuse before touching any subscription.
+    (prisma.webhookSubscriptionModel.findUnique as jest.Mock).mockClear();
+    const rNoTenant = makeReply();
+    await WebhookSubscriptionController.update({ params: { id: "s1" }, body: {} } as any, rNoTenant);
+    expect(rNoTenant.statusCode).toBe(500);
+    expect(prisma.webhookSubscriptionModel.findUnique).not.toHaveBeenCalled();
   });
 
   it("delete handles 404, 204, and 500", async () => {
@@ -125,7 +132,7 @@ describe("WebhookSubscriptionController", () => {
 
     (prisma.webhookSubscriptionModel.findUnique as jest.Mock).mockRejectedValueOnce(new Error("boom"));
     const r500 = makeReply();
-    await WebhookSubscriptionController.delete({ params: { id: "s1" } } as any, r500);
+    await WebhookSubscriptionController.delete({ tenantId: "t1", params: { id: "s1" } } as any, r500);
     expect(r500.statusCode).toBe(500);
   });
 });

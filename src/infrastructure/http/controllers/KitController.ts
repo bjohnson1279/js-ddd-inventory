@@ -11,6 +11,7 @@ import { DisassembleKit } from "../../../application/useCases/DisassembleKit";
 import { AutoRetryDecorator } from "../../../application/decorators/AutoRetryDecorator";
 import { Logger } from "../../../infrastructure/logging/logger";
 import { RedisCacheService } from "../../cache/RedisCacheService";
+import { requireTenantId } from "../../database/tenantContext";
 
 const inMemoryKits = new Map<string, any>();
 export function getInMemoryKit(sku: string) { return inMemoryKits.get(sku); }
@@ -177,7 +178,7 @@ export class KitController {
   static async assemble(request: any, reply: any) {
     try {
       const { kitSku, quantity, locationId, referenceId } = (request.body as any);
-      const tenantId = (request as any).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as any);
       const actorId = (request as any).user?.id || "system";
 
       if (!kitSku || !quantity || !locationId || !referenceId) {
@@ -216,7 +217,7 @@ export class KitController {
   static async disassemble(request: any, reply: any) {
     try {
       const { kitSku, quantity, locationId, referenceId } = (request.body as any);
-      const tenantId = (request as any).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as any);
       const actorId = (request as any).user?.id || "system";
 
       if (!kitSku || !quantity || !locationId || !referenceId) {

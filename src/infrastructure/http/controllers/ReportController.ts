@@ -1,11 +1,12 @@
 import { FastifyRequest, FastifyReply, FastifyPluginAsync } from "fastify";
 import { AuthenticatedRequest } from "../middleware/auth";
 import { prisma } from "../../database/prisma";
+import { requireTenantId } from "../../database/tenantContext";
 
 export class ReportController {
   static async createReport(request: AuthenticatedRequest, reply: any) {
     try {
-      const tenantId = request.tenantId || request.user?.tenantId || "tenant-1";
+      const tenantId = requireTenantId(request);
       const { name, description, type, filters, grouping } = (request.body as any);
       const actorId = request.user?.id || "system";
 
@@ -29,7 +30,7 @@ export class ReportController {
 
   static async listReports(request: AuthenticatedRequest, reply: any) {
     try {
-      const tenantId = request.tenantId || "tenant-1";
+      const tenantId = requireTenantId(request);
       const reports = await prisma.reportDefinitionModel.findMany({
         where: { tenantId }
       });

@@ -85,17 +85,17 @@ describe("RoleController", () => {
 
     (ManageRolesUseCase.createCustomRole as jest.Mock).mockRejectedValueOnce(new Error("Role name is required"));
     const r400a = makeReply();
-    await RoleController.createRole({ body: {} } as any, r400a);
+    await RoleController.createRole({ tenantId: "t1", body: {} } as any, r400a);
     expect(r400a.statusCode).toBe(400);
 
     (ManageRolesUseCase.createCustomRole as jest.Mock).mockRejectedValueOnce(new Error("Invalid permission IDs: x"));
     const r400b = makeReply();
-    await RoleController.createRole({ body: { name: "A", permissionIds: ["x"] } } as any, r400b);
+    await RoleController.createRole({ tenantId: "t1", body: { name: "A", permissionIds: ["x"] } } as any, r400b);
     expect(r400b.statusCode).toBe(400);
 
     (ManageRolesUseCase.createCustomRole as jest.Mock).mockRejectedValueOnce(new Error("unexpected"));
     const r500 = makeReply();
-    await RoleController.createRole({ body: { name: "A" } } as any, r500);
+    await RoleController.createRole({ tenantId: "t1", body: { name: "A" } } as any, r500);
     expect(r500.statusCode).toBe(500);
   });
 

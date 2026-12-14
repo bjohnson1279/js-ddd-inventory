@@ -1,3 +1,4 @@
+import { requireTenantId } from "../../database/tenantContext";
 import { FastifyRequest, FastifyReply, FastifyPluginAsync } from "fastify";
 import { CalculateShippingRates } from "../../../application/useCases/CalculateShippingRates";
 import { PurchaseShippingLabel } from "../../../application/useCases/PurchaseShippingLabel";
@@ -76,7 +77,9 @@ export class ShippingController {
         outboxRepository
       );
 
-      const { sku, quantity, destinationAddress, carrier, locationId, tenantId } = (request.body as any);
+      const { sku, quantity, destinationAddress, carrier, locationId } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
 
       const result = await useCase.execute({
         sku,
@@ -84,7 +87,7 @@ export class ShippingController {
         destinationAddress,
         carrier,
         locationId: locationId || "default",
-        tenantId: tenantId || "DEFAULT"
+        tenantId: tenantId
       });
 
       reply.status(201).send({

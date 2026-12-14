@@ -1,3 +1,4 @@
+import { requireTenantId } from "../../database/tenantContext";
 import { FastifyRequest, FastifyReply, FastifyPluginAsync } from "fastify";
 import { ReceiveStock } from "../../../application/useCases/ReceiveStock";
 import { DispatchStock } from "../../../application/useCases/DispatchStock";
@@ -23,7 +24,9 @@ export class InventoryController {
   static async receive(request: any, reply: any) {
     try {
       const repository = (request.server as any)["repository"] as IInventoryRepository;
-      const { sku, amount, locationId, unitCostCents, lotNumber, expirationDate, tenantId, purchaseOrderId } = (request.body as any);
+      const { sku, amount, locationId, unitCostCents, lotNumber, expirationDate, purchaseOrderId } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
       if (!sku || typeof sku !== 'string' || sku.trim() === '') {
         return reply.status(400).send({ error: "Invalid or missing sku" });
       }
@@ -47,7 +50,7 @@ export class InventoryController {
         tenantId,
         purchaseOrderId
       );
-      const activeTenant = tenantId || request.tenantId || "DEFAULT";
+      const activeTenant = tenantId;
       const activeLoc = locationId || "default";
       RedisCacheService.getInstance().invalidatePattern(`stock:${activeTenant}:*`);
       try {
@@ -106,7 +109,9 @@ export class InventoryController {
   static async dispatch(request: any, reply: any) {
     try {
       const repository = (request.server as any)["repository"] as IInventoryRepository;
-      const { sku, amount, locationId, lotNumber, expectedVersion, tenantId } = (request.body as any);
+      const { sku, amount, locationId, lotNumber, expectedVersion } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
       if (!sku || typeof sku !== 'string' || sku.trim() === '') {
         return reply.status(400).send({ error: "Invalid or missing sku" });
       }
@@ -116,7 +121,7 @@ export class InventoryController {
       if (locationId && typeof locationId !== 'string') {
         return reply.status(400).send({ error: "Invalid locationId" });
       }
-      const activeTenant = tenantId || request.tenantId || "DEFAULT";
+      const activeTenant = tenantId;
       const activeLoc = locationId || "default";
 
       // Check quarantined lot batches
@@ -208,7 +213,7 @@ export class InventoryController {
         return reply.status(400).send({ error: "Invalid locationId parameter" });
       }
       const locationId = request.query && typeof (request.query as any).locationId === "string" ? ((request.query as any).locationId as string).trim() : "default";
-      const activeTenant = request.tenantId || "DEFAULT";
+      const activeTenant = requireTenantId(request);
       const cacheKey = `stock:${activeTenant}:${sku}:${locationId}`;
       const cached = RedisCacheService.getInstance().get<any>(cacheKey);
       if (cached) {
@@ -301,10 +306,12 @@ export class InventoryController {
   static async allocate(request: any, reply: any) {
     try {
       const repository = (request.server as any)["repository"] as IInventoryRepository;
-      const { sku, amount, locationId, tenantId } = (request.body as any);
+      const { sku, amount, locationId } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
       const useCase = AutoRetryDecorator.wrap(new AllocateStock(repository));
       await useCase.execute(sku, amount, locationId);
-      const activeTenant = tenantId || request.tenantId || "DEFAULT";
+      const activeTenant = tenantId;
       RedisCacheService.getInstance().invalidatePattern(`stock:${activeTenant}:*`);
       reply.status(200).send({ message: "Stock allocated successfully" });
     } catch (error: any) {
@@ -321,10 +328,12 @@ export class InventoryController {
   static async releaseAllocation(request: any, reply: any) {
     try {
       const repository = (request.server as any)["repository"] as IInventoryRepository;
-      const { sku, amount, locationId, tenantId } = (request.body as any);
+      const { sku, amount, locationId } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
       const useCase = AutoRetryDecorator.wrap(new ReleaseAllocation(repository));
       await useCase.execute(sku, amount, locationId);
-      const activeTenant = tenantId || request.tenantId || "DEFAULT";
+      const activeTenant = tenantId;
       RedisCacheService.getInstance().invalidatePattern(`stock:${activeTenant}:*`);
       reply.status(200).send({ message: "Allocation released successfully" });
     } catch (error: any) {
@@ -341,10 +350,12 @@ export class InventoryController {
   static async fulfillAllocation(request: any, reply: any) {
     try {
       const repository = (request.server as any)["repository"] as IInventoryRepository;
-      const { sku, amount, locationId, tenantId } = (request.body as any);
+      const { sku, amount, locationId } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
       const useCase = AutoRetryDecorator.wrap(new FulfillAllocation(repository));
       await useCase.execute(sku, amount, locationId);
-      const activeTenant = tenantId || request.tenantId || "DEFAULT";
+      const activeTenant = tenantId;
       RedisCacheService.getInstance().invalidatePattern(`stock:${activeTenant}:*`);
       reply.status(200).send({ message: "Allocation fulfilled successfully" });
     } catch (error: any) {

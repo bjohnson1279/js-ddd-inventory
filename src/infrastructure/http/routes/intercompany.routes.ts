@@ -3,6 +3,7 @@ import { prisma } from '../../database/prisma';
 import { IntercompanyTransferService } from '../../../domain/accounting/services/IntercompanyTransferService';
 import { PrismaIntercompanyRepository } from '../../database/PrismaIntercompanyRepository';
 import { LegalEntity } from '../../../domain/accounting/aggregates/LegalEntity';
+import { requireTenantId } from '../../database/tenantContext';
 
 export const intercompanyRouter: FastifyPluginAsync = async (fastify) => {
 
@@ -12,7 +13,7 @@ const transferRepo = new PrismaIntercompanyRepository();
 fastify.post('/entities', async (request: any, reply: any) => {
   try {
     const entity = LegalEntity.create(
-      (request.body as any).tenantId,
+      requireTenantId(request),
       (request.body as any).name,
       (request.body as any).baseCurrency,
       (request.body as any).taxIdentifier

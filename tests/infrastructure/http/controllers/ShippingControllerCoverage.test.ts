@@ -96,19 +96,19 @@ describe("ShippingController coverage", () => {
     jest.spyOn(PurchaseShippingLabel.prototype, "execute").mockResolvedValueOnce({ shipmentId: "s1" } as any);
     const rBuy = makeReply();
     await ShippingController.purchaseLabel(
-      { server, body: { sku: "SKU-1", quantity: "2", destinationAddress: "NY", carrier: "UPS" } },
+      { tenantId: "t1", server, body: { sku: "SKU-1", quantity: "2", destinationAddress: "NY", carrier: "UPS" } },
       rBuy
     );
     expect(rBuy.statusCode).toBe(201);
 
     jest.spyOn(PurchaseShippingLabel.prototype, "execute").mockRejectedValueOnce(new TestDomainException("no stock"));
     const rBuyDom = makeReply();
-    await ShippingController.purchaseLabel({ server, body: { sku: "SKU-1", quantity: "2" } }, rBuyDom);
+    await ShippingController.purchaseLabel({ tenantId: "t1", server, body: { sku: "SKU-1", quantity: "2" } }, rBuyDom);
     expect(rBuyDom.statusCode).toBe(400);
 
     jest.spyOn(PurchaseShippingLabel.prototype, "execute").mockRejectedValueOnce(new Error("fail"));
     const rBuy500 = makeReply();
-    await ShippingController.purchaseLabel({ server, body: { sku: "SKU-1", quantity: "2" } }, rBuy500);
+    await ShippingController.purchaseLabel({ tenantId: "t1", server, body: { sku: "SKU-1", quantity: "2" } }, rBuy500);
     expect(rBuy500.statusCode).toBe(500);
 
     // getShipments
@@ -145,13 +145,13 @@ describe("ShippingController coverage", () => {
 
     // routeOrder
     const rRoute400 = makeReply();
-    await ShippingController.routeOrder({ server, body: { sku: "SKU-1" } }, rRoute400);
+    await ShippingController.routeOrder({ tenantId: "t1", server, body: { sku: "SKU-1" } }, rRoute400);
     expect(rRoute400.statusCode).toBe(400);
 
     jest.spyOn(RouteOrder.prototype, "execute").mockResolvedValueOnce({ splits: [] } as any);
     const rRouteOk = makeReply();
     await ShippingController.routeOrder(
-      { server, body: { sku: "SKU-1", quantity: "3", destinationAddress: "CA", strategyName: "CHEAPEST" } },
+      { tenantId: "t1", server, body: { sku: "SKU-1", quantity: "3", destinationAddress: "CA", strategyName: "CHEAPEST" } },
       rRouteOk
     );
     expect(rRouteOk.statusCode).toBe(200);
@@ -159,7 +159,7 @@ describe("ShippingController coverage", () => {
     jest.spyOn(RouteOrder.prototype, "execute").mockRejectedValueOnce(new TestDomainException("unroutable"));
     const rRouteDom = makeReply();
     await ShippingController.routeOrder(
-      { server, body: { sku: "SKU-1", quantity: "3", destinationAddress: "CA" } },
+      { tenantId: "t1", server, body: { sku: "SKU-1", quantity: "3", destinationAddress: "CA" } },
       rRouteDom
     );
     expect(rRouteDom.statusCode).toBe(400);
@@ -167,7 +167,7 @@ describe("ShippingController coverage", () => {
     jest.spyOn(RouteOrder.prototype, "execute").mockRejectedValueOnce(new Error("boom"));
     const rRoute500 = makeReply();
     await ShippingController.routeOrder(
-      { server, body: { sku: "SKU-1", quantity: "3", destinationAddress: "CA" } },
+      { tenantId: "t1", server, body: { sku: "SKU-1", quantity: "3", destinationAddress: "CA" } },
       rRoute500
     );
     expect(rRoute500.statusCode).toBe(500);

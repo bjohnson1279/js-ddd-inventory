@@ -134,6 +134,7 @@ export const escapeZpl = (value: string | undefined | null): string => {
 
 import { traceMiddleware } from "./infrastructure/http/middleware/traceMiddleware";
 import { platformThrottlingMiddleware } from "./infrastructure/http/middleware/platformThrottling";
+import { requireTenantId } from "./infrastructure/database/tenantContext";
 
 export const parseAllowedOrigins = (frontendUrl?: string): string[] => {
   if (!frontendUrl) {
@@ -419,9 +420,9 @@ export const setupApp = (
 
   app.get("/api/webhooks/deliveries", async (request: any, reply: any) => {
     try {
-      const tenantId = (request as AuthenticatedRequest).tenantId || (request.query as any)?.tenantId;
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
       const deliveries = await prisma.webhookDeliveryModel.findMany({
-        where: tenantId ? { tenantId } : undefined,
+        where: { tenantId },
         orderBy: { createdAt: "desc" },
       });
       reply.status(200).send(deliveries);
@@ -442,7 +443,7 @@ export const setupApp = (
 
   app.post("/api/admin/cache/clear", { preHandler: [requireRole(["admin"])] }, (request: any, reply: any) => {
     try {
-      const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? (request.query as any).tenantId : undefined;
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
       const count = RedisCacheService.getInstance().flush(tenantId);
       reply.status(200).send({ success: true, clearedKeysCount: count });
     } catch (e: unknown) {
@@ -455,7 +456,7 @@ export const setupApp = (
   app.post("/api/lots/quarantine", { preHandler: [requireRole(["admin", "warehouse_operator"]) as any] }, async (request: any, reply: any) => {
     try {
       const { lotNumber, variantId, reason } = request.body;
-      const tenantId = (request as AuthenticatedRequest).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
 
       let lot = await prisma.lotBatchModel.findUnique({
         where: { tenantId_lotNumber_variantId: { tenantId, lotNumber, variantId } }
@@ -491,7 +492,7 @@ export const setupApp = (
   app.post("/api/lots/recall", { preHandler: [requireRole(["admin"]) as any] }, async (request: any, reply: any) => {
     try {
       const { lotNumber, variantId, reason } = request.body;
-      const tenantId = (request as AuthenticatedRequest).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
 
       let lot = await prisma.lotBatchModel.findUnique({
         where: { tenantId_lotNumber_variantId: { tenantId, lotNumber, variantId } }
@@ -526,7 +527,7 @@ export const setupApp = (
   app.post("/api/lots/release", { preHandler: [requireRole(["admin", "warehouse_operator"]) as any] }, async (request: any, reply: any) => {
     try {
       const { lotNumber, variantId } = request.body;
-      const tenantId = (request as AuthenticatedRequest).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
 
       const lot = await prisma.lotBatchModel.update({
         where: { tenantId_lotNumber_variantId: { tenantId, lotNumber, variantId } },
@@ -547,7 +548,7 @@ export const setupApp = (
     try {
       const { lotNumber } = request.params;
       const variantId = request.query && typeof (request.query as any).variantId === "string" ? (request.query as any).variantId : "";
-      const tenantId = (request as AuthenticatedRequest).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
 
       const lot = await prisma.lotBatchModel.findUnique({
         where: { tenantId_lotNumber_variantId: { tenantId, lotNumber, variantId } }
@@ -675,7 +676,7 @@ export const setupApp = (
   app.post("/api/fulfillment/drop-ship", { preHandler: [requireRole(["admin", "warehouse_operator"])] }, async (request: any, reply: any) => {
     try {
       const { orderId, variantId, quantity, supplierId } = request.body;
-      const tenantId = (request as AuthenticatedRequest).tenantId || "DEFAULT";
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
       const poId = crypto.randomUUID();
       await prisma.purchaseOrderModel.create({
         data: {

@@ -51,7 +51,7 @@ describe("Purchase Order HTTP API Endpoints", () => {
       .send({
         purchaseOrderNumber: "PO-2026",
         vendorId: "vendor-123",
-        tenantId: "tenant-ABC",
+        tenantId: "tenant-1",
         locationId: "warehouse-north",
         items: [
           { variantId: "SKU-IPHONE", quantity: 10, unitCostCents: 80000 },

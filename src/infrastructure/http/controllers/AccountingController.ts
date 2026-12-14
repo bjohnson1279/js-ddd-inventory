@@ -15,12 +15,15 @@ import { AccountCategory } from "../../../domain/accounting/enums/AccountCategor
 import { DebitCredit } from "../../../domain/accounting/enums/DebitCredit";
 import { prisma } from "../../database/prisma";
 import crypto from "crypto";
+import { requireTenantId } from "../../database/tenantContext";
 
 export class AccountingController {
   static async createJournal(request: any, reply: any) {
     try {
       const journalRepo = (request.server as any).journalRepository as IJournalRepository;
-      const { tenantId, description, date, method, referenceId, lines } = request.body || {};
+      const { description, date, method, referenceId, lines } = request.body || {}
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
       if (!description || !Array.isArray(lines) || lines.length < 2) {
         return reply.status(400).send({ error: "Journal entry requires description and at least 2 lines." });
       }
@@ -28,7 +31,7 @@ export class AccountingController {
       let totalCredit = 0;
       const entry = new JournalEntry(
         crypto.randomUUID(),
-        tenantId || request.tenantId || "DEFAULT",
+        tenantId,
         date ? new Date(date) : new Date(),
         description,
         referenceId || null,
@@ -132,10 +135,7 @@ export class AccountingController {
   static async getLedger(request: any, reply: any) {
     try {
       const journalRepo = (request.server as any).journalRepository as IJournalRepository;
-      if (request.query && (request.query as any).tenantId !== undefined && typeof (request.query as any).tenantId !== "string") {
-        return reply.status(400).send({ error: "Invalid tenantId parameter." });
-      }
-      const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? ((request.query as any).tenantId as string).trim() || undefined : undefined;
+      const tenantId = requireTenantId(request);
       const entries = await journalRepo.findAll(tenantId);
 
       reply.status(200).send(
@@ -171,16 +171,9 @@ export class AccountingController {
       const costLayerRepo = (request.server as any).costLayerRepository as ICostLayerRepository;
       const tenantConfigRepo = (request.server as any).tenantConfigRepository as ITenantConfigRepository;
 
-      const {
-        variantId,
-        totalCostCents,
-        purchaseOrderId,
-        supplierName,
-        date,
-        accountingMethod,
-        costingMethod,
-        tenantId,
-      } = (request.body as any);
+      const { variantId, totalCostCents, purchaseOrderId, supplierName, date, accountingMethod, costingMethod } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
 
       if (!variantId || !totalCostCents || !purchaseOrderId || !supplierName) {
         return reply
@@ -194,7 +187,7 @@ export class AccountingController {
         costLayerService,
       );
 
-      const activeTenantId = tenantId || "DEFAULT";
+      const activeTenantId = tenantId;
       let config = await tenantConfigRepo.findByTenantId(activeTenantId);
       if (!config) {
         config = new TenantAccountingConfig(
@@ -213,7 +206,7 @@ export class AccountingController {
         supplierName,
         date ? new Date(date) : new Date(),
         config,
-        tenantId || "DEFAULT",
+        tenantId,
       );
 
       reply.status(200).send({
@@ -237,18 +230,9 @@ export class AccountingController {
       const costLayerRepo = (request.server as any).costLayerRepository as ICostLayerRepository;
       const tenantConfigRepo = (request.server as any).tenantConfigRepository as ITenantConfigRepository;
 
-      const {
-        variantId,
-        quantity,
-        salePriceCents,
-        paymentReceivedNow,
-        customerName,
-        saleId,
-        date,
-        accountingMethod,
-        costingMethod,
-        tenantId,
-      } = (request.body as any);
+      const { variantId, quantity, salePriceCents, paymentReceivedNow, customerName, saleId, date, accountingMethod, costingMethod } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
 
       if (!variantId || !quantity || !salePriceCents || !saleId) {
         return reply
@@ -262,7 +246,7 @@ export class AccountingController {
         costLayerService,
       );
 
-      const activeTenantId = tenantId || "DEFAULT";
+      const activeTenantId = tenantId;
       let config = await tenantConfigRepo.findByTenantId(activeTenantId);
       if (!config) {
         config = new TenantAccountingConfig(
@@ -283,7 +267,7 @@ export class AccountingController {
         saleId,
         date ? new Date(date) : new Date(),
         config,
-        tenantId || "DEFAULT",
+        tenantId,
       );
 
       reply.status(200).send({
@@ -315,13 +299,7 @@ export class AccountingController {
       const parsedQuantity = request.query && typeof (request.query as any).quantity === "string" ? parseInt((request.query as any).quantity as string, 10) : NaN;
       const quantity = isNaN(parsedQuantity) || parsedQuantity <= 0 ? 1 : parsedQuantity;
 
-      if (request.query && (request.query as any).tenantId !== undefined && typeof (request.query as any).tenantId !== "string") {
-        return reply.status(400).send({ error: "Invalid tenantId parameter." });
-      }
-      let tenantId = request.query && typeof (request.query as any).tenantId === "string" ? ((request.query as any).tenantId as string).trim() : "";
-      if (!tenantId) {
-        tenantId = "DEFAULT";
-      }
+      const tenantId = requireTenantId(request);
 
       if (request.query && (request.query as any).method !== undefined && typeof (request.query as any).method !== "string") {
         return reply.status(400).send({ error: "Invalid method parameter." });
@@ -411,13 +389,9 @@ export class AccountingController {
   static async saveTenantConfig(request: any, reply: any) {
     try {
       const tenantConfigRepo = (request.server as any).tenantConfigRepository as ITenantConfigRepository;
-      const {
-        tenantId,
-        accountingMethod,
-        costingMethod,
-        currencyCode,
-        fiscalYearStart,
-      } = (request.body as any);
+      const { accountingMethod, costingMethod, currencyCode, fiscalYearStart } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
 
       if (!tenantId || !accountingMethod || !costingMethod) {
         return reply.status(400).send({ error: "Missing config fields." });

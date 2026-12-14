@@ -3,6 +3,7 @@ import { RoleController } from "../controllers/RoleController";
 import { requireRole, requirePermission } from "../middleware/auth";
 import { ManageRolesUseCase } from "../../../application/useCases/ManageRolesUseCase";
 import { Logger } from "../../../infrastructure/logging/logger";
+import { requireTenantId } from "../../database/tenantContext";
 
 const router: FastifyPluginAsync = async (fastify) => {
 
@@ -12,7 +13,7 @@ fastify.get("/permissions", { preHandler: [requirePermission('user', 'edit_role'
 
 fastify.get("/", { preHandler: [requirePermission('user', 'edit_role')] }, async (request: any, reply: any) => {
   try {
-    const tenantId = request.tenantId || "tenant-1";
+    const tenantId = requireTenantId(request);
     const roles = await ManageRolesUseCase.listRoles(tenantId);
     return reply.status(200).send(roles);
   } catch (error) {
@@ -22,7 +23,7 @@ fastify.get("/", { preHandler: [requirePermission('user', 'edit_role')] }, async
 
 fastify.post("/", { preHandler: [requirePermission('user', 'edit_role')] }, async (request: any, reply: any) => {
   try {
-    const tenantId = request.tenantId || "tenant-1";
+    const tenantId = requireTenantId(request);
     const { name, description, permissionIds } = (request.body as any);
 
     const result = await ManageRolesUseCase.createCustomRole(tenantId, name, description, permissionIds);

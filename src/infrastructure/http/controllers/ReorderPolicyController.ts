@@ -9,6 +9,7 @@ import { IProductRepository } from "../../../domain/repositories/IProductReposit
 import { IInventoryRepository } from "../../../domain/repositories/IInventoryRepository";
 import { IDispatchRecordRepository } from "../../../domain/repositories/IDispatchRecordRepository";
 import { Logger } from "../../../infrastructure/logging/logger";
+import { requireTenantId } from "../../database/tenantContext";
 
 export class ReorderPolicyController {
   static async createOrUpdate(request: any, reply: any) {
@@ -83,7 +84,7 @@ export class ReorderPolicyController {
 
       const velocityCalculator = new DemandVelocityCalculator(dispatchRecordRepository, productRepository);
       const forecaster = new ReorderPointForecaster(velocityCalculator, productRepository, poRepository);
-      const tenantId = (request as any).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as any);
 
       if (request.query && (request.query as any).locationId !== undefined && typeof (request.query as any).locationId !== "string") {
         return reply.status(400).send({ error: "Invalid locationId parameter" });

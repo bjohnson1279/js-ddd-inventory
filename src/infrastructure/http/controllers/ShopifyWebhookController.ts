@@ -5,6 +5,7 @@ import { IInventoryRepository } from "../../../domain/repositories/IInventoryRep
 import { IProcessedWebhookRepository } from "../../../domain/repositories/IProcessedWebhookRepository";
 import { DomainException } from "../../../domain/exceptions/DomainException";
 import { Logger } from "../../../infrastructure/logging/logger";
+import { normalizeTenantId, tenantLocalStorage } from "../../database/tenantContext";
 
 
 export class ShopifyWebhookController {
@@ -55,6 +56,16 @@ export class ShopifyWebhookController {
       return;
     }
 
+    // Shopify webhooks carry no access token, so the tenant they write to must be
+    // configured explicitly. Without it the webhook is refused (Shopify retries)
+    // rather than written to a guessed tenant.
+    const tenantId = normalizeTenantId(process.env.SHOPIFY_TENANT_ID);
+    if (!tenantId) {
+      Logger.error({ context: "ShopifyWebhookController", message: "SHOPIFY_TENANT_ID is not set; refusing Shopify webhook" });
+      reply.status(503).send("Shopify webhook tenant is not configured");
+      return;
+    }
+
     try {
       // Check for duplicate processing
       if (await processedWebhookRepo.exists(webhookId)) {
@@ -86,7 +97,7 @@ export class ShopifyWebhookController {
       const CHUNK_SIZE = 10;
       for (let i = 0; i < dispatchPromises.length; i += CHUNK_SIZE) {
         const chunk = dispatchPromises.slice(i, i + CHUNK_SIZE);
-        await Promise.all(chunk.map(fn => fn()));
+        await tenantLocalStorage.run(tenantId, () => Promise.all(chunk.map(fn => fn())));
       }
 
       // Mark as processed
