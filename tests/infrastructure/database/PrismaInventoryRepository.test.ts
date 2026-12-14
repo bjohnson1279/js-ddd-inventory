@@ -107,6 +107,17 @@ import { Quantity } from "../../../src/domain/valueObjects/Quantity";
 import { ConcurrencyException } from "../../../src/domain/exceptions/ConcurrencyException";
 import { IOutboxRepository } from "../../../src/domain/repositories/IOutboxRepository";
 import { WebSocketManager } from "../../../src/infrastructure/websocket/WebSocketManager";
+import { tenantLocalStorage } from "../../../src/infrastructure/database/tenantContext";
+
+// Repository writes need a tenant, which the auth middleware binds per request.
+// Run each write inside that context the way a request would.
+function inTenant<T extends PrismaInventoryRepository>(r: T, tenantId = "tenant-1"): T {
+  const save = r.save.bind(r);
+  const saveMany = r.saveMany.bind(r);
+  r.save = (item) => tenantLocalStorage.run(tenantId, () => save(item));
+  r.saveMany = (items) => tenantLocalStorage.run(tenantId, () => saveMany(items));
+  return r;
+}
 
 describe("PrismaInventoryRepository Integration Tests", () => {
   let prisma = sharedPrisma;
@@ -115,7 +126,7 @@ describe("PrismaInventoryRepository Integration Tests", () => {
   let broadcastSpy: jest.SpyInstance;
 
   beforeAll(() => {
-    repo = new PrismaInventoryRepository();
+    repo = inTenant(new PrismaInventoryRepository());
     mockOutboxRepo = {
       save: jest.fn().mockResolvedValue(undefined),
       fetchPending: jest.fn().mockResolvedValue([]),
@@ -432,7 +443,7 @@ describe("PrismaInventoryRepository Integration Tests", () => {
     });
 
     it("should persist domain events with outbox repository when configured", async () => {
-      const repoWithOutbox = new PrismaInventoryRepository(mockOutboxRepo);
+      const repoWithOutbox = inTenant(new PrismaInventoryRepository(mockOutboxRepo));
       const item = InventoryItem.create(
         "inv-outbox-1",
         SKU.create("SKU-OUTBOX"),
@@ -523,7 +534,7 @@ describe("PrismaInventoryRepository Integration Tests", () => {
     });
 
     it("should handle mixed creation and updates in batch with outbox repository", async () => {
-      const repoWithOutbox = new PrismaInventoryRepository(mockOutboxRepo);
+      const repoWithOutbox = inTenant(new PrismaInventoryRepository(mockOutboxRepo));
 
       const existing = InventoryItem.create(
         "inv-outbox-b1",
@@ -556,6 +567,16 @@ describe("PrismaInventoryRepository Integration Tests", () => {
 
       expect(updatedExisting?.quantity).toBe(0);
       expect(createdNew?.quantity).toBe(80);
+    });
+  });
+  describe("Tenant context", () => {
+    it("refuses to save without a tenant and writes nothing", async () => {
+      const bare = new PrismaInventoryRepository();
+      const item = InventoryItem.create("inv-no-tenant", SKU.create("SKU-NT"), "loc-1", Quantity.create(5));
+      await expect(bare.save(item)).rejects.toThrow(/tenant context is missing/);
+      await expect(bare.saveMany([item])).rejects.toThrow(/tenant context is missing/);
+      await expect(bare.saveMany([])).resolves.toBeUndefined();
+      expect(await repo.findBySku(SKU.create("SKU-NT"), "loc-1")).toBeNull();
     });
   });
 });

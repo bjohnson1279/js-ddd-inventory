@@ -79,7 +79,7 @@ describe("RfidController", () => {
 
   it("simulateScan handles validation, MQTT publish ok/error, client error, and sync throw", async () => {
     const r400 = makeReply();
-    await RfidController.simulateScan({ body: { locationId: "LOC-1" } }, r400);
+    await RfidController.simulateScan({ tenantId: "t1", body: { locationId: "LOC-1" } }, r400);
     expect(r400.statusCode).toBe(400);
 
     // Success publish
@@ -98,7 +98,7 @@ describe("RfidController", () => {
     fakeClient2.end = jest.fn();
     (mqtt.connect as jest.Mock).mockReturnValueOnce(fakeClient2);
     const rPubErr = makeReply();
-    await RfidController.simulateScan({ body: { locationId: "LOC-1", tags: [] } }, rPubErr);
+    await RfidController.simulateScan({ tenantId: "t1", body: { locationId: "LOC-1", tags: [] } }, rPubErr);
     fakeClient2.emit("connect");
     expect(rPubErr.statusCode).toBe(500);
 
@@ -107,7 +107,7 @@ describe("RfidController", () => {
     fakeClient3.end = jest.fn();
     (mqtt.connect as jest.Mock).mockReturnValueOnce(fakeClient3);
     const rConnErr = makeReply();
-    await RfidController.simulateScan({ body: { locationId: "LOC-1", tags: [] } }, rConnErr);
+    await RfidController.simulateScan({ tenantId: "t1", body: { locationId: "LOC-1", tags: [] } }, rConnErr);
     fakeClient3.emit("error", new Error("conn refused"));
     expect(rConnErr.statusCode).toBe(500);
 
@@ -116,7 +116,7 @@ describe("RfidController", () => {
       throw new Error("sync fail");
     });
     const rSync = makeReply();
-    await RfidController.simulateScan({ body: { locationId: "LOC-1", tags: [] } }, rSync);
+    await RfidController.simulateScan({ tenantId: "t1", body: { locationId: "LOC-1", tags: [] } }, rSync);
     expect(rSync.statusCode).toBe(500);
   });
 });

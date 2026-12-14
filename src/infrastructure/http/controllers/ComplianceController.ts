@@ -2,15 +2,16 @@ import { FastifyRequest, FastifyReply, FastifyPluginAsync } from "fastify";
 import { prisma } from "../../database/prisma";
 import { ComplianceLedgerService } from "../../../domain/services/ComplianceLedgerService";
 import { Logger } from "../../../infrastructure/logging/logger";
+import { requireTenantId } from "../../database/tenantContext";
 
 export class ComplianceController {
   public static async list(request: any, reply: any) {
     try {
-      const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? (request.query as any).tenantId : undefined;
+      const tenantId = requireTenantId(request);
       let ledger: any[] = [];
       try {
         ledger = await prisma.complianceLedgerModel.findMany({
-          where: tenantId ? { tenantId } : undefined,
+          where: { tenantId },
           orderBy: { sequenceNumber: "desc" }
         });
       } catch (e) {
@@ -26,7 +27,7 @@ export class ComplianceController {
 
   public static async verify(request: any, reply: any) {
     try {
-      const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? (request.query as any).tenantId : undefined;
+      const tenantId = requireTenantId(request);
       const result = await ComplianceLedgerService.validateLedger(tenantId);
       
       reply.status(200).send(result);
@@ -38,7 +39,7 @@ export class ComplianceController {
 
   public static async reconstruct(request: any, reply: any) {
     try {
-      const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? (request.query as any).tenantId : "tenant-1";
+      const tenantId = requireTenantId(request);
       const timestamp = request.query && typeof (request.query as any).timestamp === "string" ? (request.query as any).timestamp : undefined;
       const result = await ComplianceLedgerService.reconstructState(tenantId, timestamp);
       reply.status(200).send(result);
@@ -50,7 +51,7 @@ export class ComplianceController {
 
   public static async replay(request: any, reply: any) {
     try {
-      const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? (request.query as any).tenantId : "tenant-1";
+      const tenantId = requireTenantId(request);
       const timestamp = request.query && typeof (request.query as any).timestamp === "string" ? (request.query as any).timestamp : undefined;
       const result = await ComplianceLedgerService.replayAudit(tenantId, timestamp);
       reply.status(200).send(result);

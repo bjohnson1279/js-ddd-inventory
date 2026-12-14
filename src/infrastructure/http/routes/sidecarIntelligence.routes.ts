@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../database/prisma';
+import { requireTenantId } from '../../database/tenantContext';
 
 function getSidecarBaseUrl(): string {
   const raw = process.env.PYTHON_SIDECAR_URL || 'http://localhost:5005';
@@ -58,7 +59,7 @@ export const sidecarIntelligenceRouter: FastifyPluginAsync = async (fastify) => 
   fastify.post('/copilot/query', async (request: any, reply: any) => {
     const body = request.body || {};
     const query = body.query || 'What is the stockout risk?';
-    const tenantId = body.tenantId || request.tenantId || 'tenant-1';
+    const tenantId = requireTenantId(request);
 
     try {
       const response = await fetch(`${getSidecarBaseUrl()}/copilot/query`, {
@@ -85,10 +86,7 @@ export const sidecarIntelligenceRouter: FastifyPluginAsync = async (fastify) => 
   });
 
   fastify.get('/sustainability/emissions-report', async (request: any, reply: any) => {
-    const tenantId =
-      request.query && typeof request.query.tenantId === 'string'
-        ? request.query.tenantId
-        : 'tenant-1';
+    const tenantId = requireTenantId(request);
 
     try {
       const response = await fetch(

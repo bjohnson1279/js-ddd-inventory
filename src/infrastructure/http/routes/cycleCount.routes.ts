@@ -5,6 +5,7 @@ import { CycleCountScheduler } from '../../../domain/cycleCount/CycleCountSchedu
 import { ABCClassificationService } from '../../../domain/cycleCount/ABCClassificationService';
 import { RedisCacheService } from '../../cache/RedisCacheService';
 import crypto from 'crypto';
+import { requireTenantId } from '../../database/tenantContext';
 import { getCanonicalRuntime } from '../../canonical/CanonicalStorageRuntime';
 import {
   CanonicalCycleCountHandler,
@@ -42,7 +43,7 @@ fastify.get('/', async (request: any, reply: any) => {
     return reply.status(out.status).send(out.body);
   }
   try {
-    const tenantId = request.tenantId || (request.query as any)?.tenantId || 'DEFAULT';
+    const tenantId = requireTenantId(request);
     try {
       const records = await (prisma as any).cycleCountRecordModel.findMany({
         where: { tenantId },
@@ -68,7 +69,7 @@ fastify.post('/start', async (request: any, reply: any) => {
     if (bodyTenantMismatch(request, body)) {
       return reply.status(403).send({ error: 'Tenant ID mismatch' });
     }
-    const tenantId = request.tenantId || body.tenantId || 'DEFAULT';
+    const tenantId = requireTenantId(request);
     const record = {
       id: crypto.randomUUID(),
       tenantId,
@@ -111,7 +112,7 @@ fastify.post('/submit', async (request: any, reply: any) => {
       return reply.status(403).send({ error: 'Tenant ID mismatch' });
     }
     const lines = Array.isArray(body.countedLines) ? body.countedLines : [];
-    const tenantId = request.tenantId || body.tenantId || 'DEFAULT';
+    const tenantId = requireTenantId(request);
     for (const line of lines) {
       const sku = line.sku;
       const countedQty = Number(line.countedQuantity);
@@ -143,7 +144,7 @@ fastify.post('/submit', async (request: any, reply: any) => {
 fastify.post('/plans', async (request: any, reply: any) => {
   try {
     const plan = await repo.savePlan({
-      tenantId: (request.body as any).tenantId,
+      tenantId: requireTenantId(request),
       name: (request.body as any).name,
       abcClassification: (request.body as any).abcClassification,
       frequencyDays: (request.body as any).frequencyDays,

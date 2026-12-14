@@ -34,7 +34,7 @@ describe("Inventory Audit HTTP API Endpoints", () => {
   let journalRepo: InMemoryJournalRepository;
   let auditRepo: InMemoryInventoryAuditRepository;
 
-  const tenantId = "TEN-E2E";
+  const tenantId = "tenant-1";
   const locationId = "loc-E2E";
 
   beforeEach(async () => {

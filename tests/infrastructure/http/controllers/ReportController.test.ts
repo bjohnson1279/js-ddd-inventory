@@ -45,7 +45,7 @@ describe("ReportController", () => {
     (prisma.reportDefinitionModel.create as jest.Mock).mockResolvedValueOnce({ id: "rep-1" });
     const r1 = makeReply();
     await ReportController.createReport(
-      { user: { id: "u1", tenantId: "t1" }, body: { name: "Stock", description: "Desc", type: "STOCK" } } as any,
+      { tenantId: "t1", user: { id: "u1", tenantId: "t1" }, body: { name: "Stock", description: "Desc", type: "STOCK" } } as any,
       r1
     );
     expect(r1.statusCode).toBe(201);

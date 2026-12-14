@@ -1,3 +1,4 @@
+import { requireTenantId } from "../../database/tenantContext";
 import { FastifyRequest, FastifyReply, FastifyPluginAsync } from "fastify";
 import { prisma } from "../../database/prisma";
 import { ISerializedItemRepository } from "../../../domain/repositories/ISerializedItemRepository";
@@ -18,8 +19,10 @@ export class SerialController {
   static async register(request: any, reply: any) {
     try {
       const service = SerialController.getService(request);
-      const { serialNumber, variantId, tenantId, locationId, actorId } =
-        (request.body as any);
+      const { serialNumber, variantId, locationId, actorId } =
+        (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
 
       if (!serialNumber || !variantId || !locationId || !actorId) {
         return reply.status(400).send({ error: "Missing registration fields." });
@@ -29,7 +32,7 @@ export class SerialController {
       const item = await service.register(
         serial,
         variantId,
-        tenantId || "DEFAULT",
+        tenantId,
         locationId,
         actorId,
       );
@@ -55,8 +58,10 @@ export class SerialController {
   static async receive(request: any, reply: any) {
     try {
       const service = SerialController.getService(request);
-      const { serialNumber, tenantId, locationId, purchaseOrderId, actorId } =
-        (request.body as any);
+      const { serialNumber, locationId, purchaseOrderId, actorId } =
+        (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
 
       if (!serialNumber || !locationId || !purchaseOrderId || !actorId) {
         return reply.status(400).send({ error: "Missing receipt parameters." });
@@ -65,7 +70,7 @@ export class SerialController {
       const serial = new SerialNumber(serialNumber);
       await service.receive(
         serial,
-        tenantId || "DEFAULT",
+        tenantId,
         locationId,
         purchaseOrderId,
         actorId,
@@ -92,14 +97,16 @@ export class SerialController {
   static async sell(request: any, reply: any) {
     try {
       const service = SerialController.getService(request);
-      const { serialNumber, tenantId, saleId, actorId } = (request.body as any);
+      const { serialNumber, saleId, actorId } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
 
       if (!serialNumber || !saleId || !actorId) {
         return reply.status(400).send({ error: "Missing sales parameters." });
       }
 
       const serial = new SerialNumber(serialNumber);
-      await service.sell(serial, tenantId || "DEFAULT", saleId, actorId);
+      await service.sell(serial, tenantId, saleId, actorId);
       RedisCacheService.getInstance().flush();
 
       reply
@@ -122,7 +129,9 @@ export class SerialController {
   static async acceptReturn(request: any, reply: any) {
     try {
       const service = SerialController.getService(request);
-      const { serialNumber, tenantId, returnId, referenceId, actorId } = (request.body as any);
+      const { serialNumber, returnId, referenceId, actorId } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
       const effectiveReturnId = returnId || referenceId;
 
       if (!serialNumber || !effectiveReturnId || !actorId) {
@@ -132,7 +141,7 @@ export class SerialController {
       const serial = new SerialNumber(serialNumber);
       await service.acceptReturn(
         serial,
-        tenantId || "DEFAULT",
+        tenantId,
         effectiveReturnId,
         actorId,
       );
@@ -147,7 +156,9 @@ export class SerialController {
   static async restock(request: any, reply: any) {
     try {
       const service = SerialController.getService(request);
-      const { serialNumber, tenantId, returnId, referenceId, actorId } = (request.body as any);
+      const { serialNumber, returnId, referenceId, actorId } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
       const effectiveReturnId = returnId || referenceId;
 
       if (!serialNumber || !effectiveReturnId || !actorId) {
@@ -155,7 +166,7 @@ export class SerialController {
       }
 
       const serial = new SerialNumber(serialNumber);
-      await service.restock(serial, tenantId || "DEFAULT", effectiveReturnId, actorId);
+      await service.restock(serial, tenantId, effectiveReturnId, actorId);
       RedisCacheService.getInstance().flush();
 
       reply
@@ -171,10 +182,7 @@ export class SerialController {
     try {
       const serials = (request.server as any).serializedItemRepository as ISerializedItemRepository;
       const { serialNumber } = (request.params as any);
-      if (request.query && (request.query as any).tenantId !== undefined && typeof (request.query as any).tenantId !== "string") {
-        return reply.status(400).send({ error: "Invalid tenantId parameter" });
-      }
-      const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? ((request.query as any).tenantId as string).trim() : "DEFAULT";
+      const tenantId = requireTenantId(request);
 
       if (!serialNumber) {
         return reply

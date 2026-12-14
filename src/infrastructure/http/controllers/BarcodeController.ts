@@ -14,6 +14,7 @@ import { DomainException } from "../../../domain/exceptions/DomainException";
 import { WebSocketManager } from "../../websocket/WebSocketManager";
 import { Logger } from "../../../infrastructure/logging/logger";
 import { RedisCacheService } from "../../cache/RedisCacheService";
+import { requireTenantId } from "../../database/tenantContext";
 
 
 export class BarcodeController {
@@ -75,7 +76,9 @@ export class BarcodeController {
   static async generate(request: any, reply: any) {
     try {
       const barcodeRepo = (request.server as any).barcodeRepository as IBarcodeRepository;
-      const { variantId, tenantId } = (request.body as any);
+      const { variantId } = (request.body as any)
+      // Tenant comes from the token; a body tenantId naming another tenant is refused by authMiddleware.
+      const tenantId = requireTenantId(request);
 
       if (!variantId) {
         return reply.status(400).send({ error: "Missing variantId parameter." });
@@ -85,7 +88,7 @@ export class BarcodeController {
       const generator = new InternalBarcodeGenerator(registry);
       const barcode = await generator.generate(
         variantId,
-        tenantId || "DEFAULT",
+        tenantId,
       );
 
       reply.status(200).send({ barcodeValue: barcode.value });
@@ -129,7 +132,7 @@ export class BarcodeController {
       }
 
       // If context is POS and payload has amount, deduct stock for the resolved SKU/variant
-      const tenantId = (request as any).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as any);
       if (String(context).toLowerCase() === "pos" && payload && Number(payload.amount) > 0) {
         const loc = payload.locationId || "default";
         const amount = Number(payload.amount);

@@ -2,6 +2,7 @@ process.env.ENCRYPTION_KEY = "test_encryption_key";
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "dummy_test_secret";
 process.env.SHOPIFY_API_SECRET = "dummy_test_secret";
+process.env.SHOPIFY_TENANT_ID = "tenant-1";
 
 import request from "supertest";
 import jwt from "jsonwebtoken";
@@ -161,6 +162,30 @@ describe("E2E Integration Test Suite", () => {
       expect(updated?.quantity.getValue()).toBe(4);
     });
 
+    it("refuses Shopify webhooks when no tenant is configured for them", async () => {
+      const item = InventoryItem.create("3", SKU.create("SHOP-NO-TENANT"), Quantity.create(5));
+      await repository.save(item);
+      const payload = { line_items: [{ sku: "SHOP-NO-TENANT", quantity: 1 }] };
+      const hmac = crypto.createHmac("sha256", "dummy_test_secret").update(JSON.stringify(payload), "utf8").digest("base64");
+
+      const saved = process.env.SHOPIFY_TENANT_ID;
+      delete process.env.SHOPIFY_TENANT_ID;
+      try {
+        const response = await request((app as any).server)
+          .post("/api/shopify/webhooks/orders/create")
+          .set("X-Shopify-Hmac-Sha256", hmac)
+          .set("X-Shopify-Topic", "orders/create")
+          .set("X-Shopify-Webhook-Id", "WEBHOOK-NO-TENANT")
+          .send(payload);
+        expect(response.status).toBe(503);
+      } finally {
+        process.env.SHOPIFY_TENANT_ID = saved;
+      }
+
+      const unchanged = await repository.findBySku(SKU.create("SHOP-NO-TENANT"));
+      expect(unchanged?.quantity.getValue()).toBe(5);
+    });
+
     it("should ignore duplicate Shopify webhooks with the same X-Shopify-Webhook-Id", async () => {
       const item = InventoryItem.create("2", SKU.create("IPHONE-15-PRO-BLK"), Quantity.create(5));
       await repository.save(item);
@@ -278,7 +303,7 @@ describe("E2E Integration Test Suite", () => {
         .send({
           serialNumber: serial,
           variantId: "VAR-S1",
-          tenantId: "DEFAULT",
+          tenantId: "tenant-1",
           locationId: "LOC-M1",
           actorId: "admin-actor"
         });
@@ -292,7 +317,7 @@ describe("E2E Integration Test Suite", () => {
         .set("Authorization", `Bearer ${getAdminToken()}`)
         .send({
           serialNumber: serial,
-          tenantId: "DEFAULT",
+          tenantId: "tenant-1",
           locationId: "LOC-M1",
           purchaseOrderId: "PO-X12",
           actorId: "admin-actor"
@@ -307,7 +332,7 @@ describe("E2E Integration Test Suite", () => {
         .set("Authorization", `Bearer ${getAdminToken()}`)
         .send({
           serialNumber: serial,
-          tenantId: "DEFAULT",
+          tenantId: "tenant-1",
           saleId: "SALE-Y34",
           actorId: "seller-actor"
         });
@@ -502,7 +527,7 @@ describe("E2E Integration Test Suite", () => {
           totalCostCents: 10000,
           purchaseOrderId: "PO-777",
           supplierName: "Acme Corp",
-          tenantId: "TEN-A"
+          tenantId: "tenant-1"
         });
 
       expect(recRes.status).toBe(200);
@@ -514,14 +539,18 @@ describe("E2E Integration Test Suite", () => {
       expect(ledRes.body.length).toBeGreaterThan(0);
       expect(ledRes.body.some((e: any) => e.description.includes("PO-777"))).toBe(true);
 
-      // 3. Verify tenant filtering on ledger
-      const filteredLedRes = await request((app as any).server).get("/api/accounting/ledger?tenantId=TEN-A").set("Authorization", `Bearer ${getAdminToken()}`);
+      // 3. The ledger is scoped to the token's tenant; naming it is allowed, naming another is refused
+      const filteredLedRes = await request((app as any).server).get("/api/accounting/ledger?tenantId=tenant-1").set("Authorization", `Bearer ${getAdminToken()}`);
       expect(filteredLedRes.status).toBe(200);
       expect(filteredLedRes.body.some((e: any) => e.description.includes("PO-777"))).toBe(true);
 
       const otherTenantLedRes = await request((app as any).server).get("/api/accounting/ledger?tenantId=OTHER-TENANT").set("Authorization", `Bearer ${getAdminToken()}`);
-      expect(otherTenantLedRes.status).toBe(200);
-      expect(otherTenantLedRes.body.some((e: any) => e.description.includes("PO-777"))).toBe(false);
+      expect(otherTenantLedRes.status).toBe(403);
+
+      const otherTenantToken = jwt.sign({ actorId: "admin-user", role: "admin", tenantId: "OTHER-TENANT" }, process.env.JWT_SECRET as string);
+      const otherTenantView = await request((app as any).server).get("/api/accounting/ledger").set("Authorization", `Bearer ${otherTenantToken}`);
+      expect(otherTenantView.status).toBe(200);
+      expect(otherTenantView.body.some((e: any) => e.description.includes("PO-777"))).toBe(false);
     });
 
     it("should get and set tenant configurations dynamically", async () => {
@@ -529,7 +558,7 @@ describe("E2E Integration Test Suite", () => {
         .post("/api/accounting/tenant-config")
         .set("Authorization", `Bearer ${getAdminToken()}`)
         .send({
-          tenantId: "TENANT-XYZ",
+          tenantId: "tenant-1",
           accountingMethod: "cash",
           costingMethod: "weighted_average_cost",
           currencyCode: "EUR",
@@ -537,10 +566,13 @@ describe("E2E Integration Test Suite", () => {
         });
 
       expect(saveRes.status).toBe(200);
-      expect(saveRes.body.tenantId).toBe("TENANT-XYZ");
+      expect(saveRes.body.tenantId).toBe("tenant-1");
       expect(saveRes.body.accountingMethod).toBe("cash");
 
-      const getRes = await request((app as any).server).get("/api/accounting/tenant-config/TENANT-XYZ").set("Authorization", `Bearer ${getAdminToken()}`);
+      const otherRes = await request((app as any).server).get("/api/accounting/tenant-config/TENANT-XYZ").set("Authorization", `Bearer ${getAdminToken()}`);
+      expect(otherRes.status).toBe(403);
+
+      const getRes = await request((app as any).server).get("/api/accounting/tenant-config/tenant-1").set("Authorization", `Bearer ${getAdminToken()}`);
       expect(getRes.status).toBe(200);
       expect(getRes.body.accountingMethod).toBe("cash");
       expect(getRes.body.costingMethod).toBe("weighted_average_cost");

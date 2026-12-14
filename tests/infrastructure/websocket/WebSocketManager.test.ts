@@ -1,5 +1,6 @@
 import { WebSocketManager } from "../../../src/infrastructure/websocket/WebSocketManager";
 import { WebSocket, WebSocketServer } from "ws";
+import jwt from "jsonwebtoken";
 
 jest.mock("ws", () => {
   const mockWS = {
@@ -40,59 +41,79 @@ describe("WebSocketManager", () => {
     expect(wss.on).toHaveBeenCalledWith("connection", expect.any(Function));
   });
 
-  it("should handle client connection and support subscription messages", () => {
-    const wss = WebSocketManager.init(mockServer);
-    const mockWS = {
-      on: jest.fn((event, cb) => {
-        if (event === "message") {
-          mockWS.messageHandler = cb;
-        } else if (event === "close") {
-          mockWS.closeHandler = cb;
-        } else if (event === "error") {
-          mockWS.errorHandler = cb;
-        }
+  function makeSocket() {
+    const ws: any = {
+      on: jest.fn((event: string, cb: any) => {
+        if (event === "message") ws.messageHandler = cb;
+        else if (event === "close") ws.closeHandler = cb;
+        else if (event === "error") ws.errorHandler = cb;
       }),
       send: jest.fn(),
+      close: jest.fn(),
       readyState: 1, // OPEN
       messageHandler: null as any,
       closeHandler: null as any,
-      errorHandler: null as any
+      errorHandler: null as any,
     };
+    return ws;
+  }
 
-    const mockReq = {
-      url: "/?tenantId=tenant-123",
-      headers: { host: "localhost" }
-    };
+  const sign = (claims: object) => jwt.sign(claims, process.env.JWT_SECRET as string, { algorithm: "HS256" });
 
-    // Simulate connection
-    (wss as any).connectionHandler(mockWS, mockReq);
+  it("binds a connection to the tenant in its access token and refuses tenant switching", () => {
+    const wss = WebSocketManager.init(mockServer);
+    const mockWS = makeSocket();
+    const token = sign({ tenantId: "tenant-123", actorId: "u1" });
+
+    (wss as any).connectionHandler(mockWS, { url: `/?token=${token}`, headers: { host: "localhost" } });
+    expect(mockWS.close).not.toHaveBeenCalled();
     expect(mockWS.on).toHaveBeenCalledWith("message", expect.any(Function));
     expect(mockWS.on).toHaveBeenCalledWith("close", expect.any(Function));
 
-    // Broadcast to tenant-123 should send message
     WebSocketManager.broadcastToTenant("tenant-123", { data: "hello" });
     expect(mockWS.send).toHaveBeenCalledWith(JSON.stringify({ data: "hello" }));
 
-    // Simulate client sending message to subscribe to new tenant-456
+    // Asking to subscribe to another tenant is refused; the socket stays on its own tenant.
     mockWS.messageHandler(JSON.stringify({ type: "subscribe", tenantId: "tenant-456" }));
-    expect(mockWS.send).toHaveBeenCalledWith(JSON.stringify({ type: "subscribed", tenantId: "tenant-456" }));
-
-    // Broadcast to tenant-123 should no longer send message to mockWS
+    expect(mockWS.send).toHaveBeenCalledWith(JSON.stringify({ type: "error", error: "Tenant ID mismatch" }));
     jest.clearAllMocks();
-    WebSocketManager.broadcastToTenant("tenant-123", { data: "hello-again" });
+    WebSocketManager.broadcastToTenant("tenant-456", { data: "not-yours" });
     expect(mockWS.send).not.toHaveBeenCalled();
+    WebSocketManager.broadcastToTenant("tenant-123", { data: "still-yours" });
+    expect(mockWS.send).toHaveBeenCalledWith(JSON.stringify({ data: "still-yours" }));
 
-    // Broadcast to tenant-456 should send message to mockWS
-    WebSocketManager.broadcastToTenant("tenant-456", { data: "hello-new-tenant" });
-    expect(mockWS.send).toHaveBeenCalledWith(JSON.stringify({ data: "hello-new-tenant" }));
+    mockWS.messageHandler(JSON.stringify({ type: "subscribe" }));
+    expect(mockWS.send).toHaveBeenCalledWith(JSON.stringify({ type: "subscribed", tenantId: "tenant-123" }));
 
-    // Simulate error handle
     mockWS.errorHandler();
-
-    // Simulate disconnect close
     mockWS.closeHandler();
     jest.clearAllMocks();
-    WebSocketManager.broadcastToTenant("tenant-456", { data: "no-one-listens" });
+    WebSocketManager.broadcastToTenant("tenant-123", { data: "no-one-listens" });
+    expect(mockWS.send).not.toHaveBeenCalled();
+  });
+
+  it("accepts the token from an Authorization header", () => {
+    const wss = WebSocketManager.init(mockServer);
+    const mockWS = makeSocket();
+    const token = sign({ tenantId: "tenant-789" });
+    (wss as any).connectionHandler(mockWS, { url: "/", headers: { host: "localhost", authorization: `Bearer ${token}` } });
+    expect(mockWS.close).not.toHaveBeenCalled();
+    WebSocketManager.broadcastToTenant("tenant-789", { data: "hi" });
+    expect(mockWS.send).toHaveBeenCalledWith(JSON.stringify({ data: "hi" }));
+    mockWS.closeHandler();
+  });
+
+  it.each([
+    ["no token, only a tenantId query parameter", "/?tenantId=tenant-123"],
+    ["a token without a tenantId claim", () => `/?token=${sign({ actorId: "u1", role: "admin" })}`],
+    ["a token signed with another secret", () => `/?token=${jwt.sign({ tenantId: "tenant-123" }, "wrong-secret")}`],
+  ])("closes the connection given %s", (_label, url) => {
+    const wss = WebSocketManager.init(mockServer);
+    const mockWS = makeSocket();
+    (wss as any).connectionHandler(mockWS, { url: typeof url === "function" ? url() : url, headers: { host: "localhost" } });
+    expect(mockWS.close).toHaveBeenCalledWith(1008, "Unauthorized");
+    expect(mockWS.on).not.toHaveBeenCalled();
+    WebSocketManager.broadcastToTenant("tenant-123", { data: "leak" });
     expect(mockWS.send).not.toHaveBeenCalled();
   });
 });

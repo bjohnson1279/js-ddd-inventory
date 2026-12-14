@@ -156,7 +156,7 @@ describe('Express/Fastify Phase 15-19 Route Plugins', () => {
       jest.spyOn(CycleCountPrismaRepository.prototype, 'savePlan').mockResolvedValue({ id: 'plan-1' } as any);
       const planned = makeReply();
       await routes['POST /plans'](
-        { body: { tenantId: 't-cc', name: 'Class A', abcClassification: 'A', frequencyDays: 30 } },
+        { tenantId: 't-cc', body: { name: 'Class A', abcClassification: 'A', frequencyDays: 30 } },
         planned.reply,
       );
       expect(planned.res.statusCode).toBe(201);
@@ -188,7 +188,7 @@ describe('Express/Fastify Phase 15-19 Route Plugins', () => {
       Object.defineProperty(prisma, 'legalEntityModel', { value: undefined, configurable: true, writable: true });
       const entFallback = makeReply();
       await routes['POST /entities'](
-        { body: { tenantId: 't-ic', name: 'US Corp', baseCurrency: 'USD', taxIdentifier: '12-345' } },
+        { tenantId: 't-ic', body: { name: 'US Corp', baseCurrency: 'USD', taxIdentifier: '12-345' } },
         entFallback.reply,
       );
       expect(entFallback.res.statusCode).toBe(201);
@@ -208,7 +208,7 @@ describe('Express/Fastify Phase 15-19 Route Plugins', () => {
       });
       const entDb = makeReply();
       await routes['POST /entities'](
-        { body: { tenantId: 't-ic', name: 'EU GmbH', baseCurrency: 'EUR', taxIdentifier: 'DE-999' } },
+        { tenantId: 't-ic', body: { name: 'EU GmbH', baseCurrency: 'EUR', taxIdentifier: 'DE-999' } },
         entDb.reply,
       );
       expect(entDb.res.statusCode).toBe(201);
@@ -319,24 +319,24 @@ describe('Express/Fastify Phase 15-19 Route Plugins', () => {
       const anomRoutes = await registerRoutes(anomalyDetectionRouter);
       jest.spyOn(AnomalyDetectionService.prototype, 'analyze').mockResolvedValueOnce({ alerts: [{ id: 'a1' }] } as any);
       const aOk = makeReply();
-      await anomRoutes['GET /analyze']({ user: { tenantId: 't-anom' } }, aOk.reply);
+      await anomRoutes['GET /analyze']({ tenantId: 't-anom', user: { tenantId: 't-anom' } }, aOk.reply);
       expect(aOk.res.body).toEqual({ alerts: [{ id: 'a1' }] });
 
       jest.spyOn(AnomalyDetectionService.prototype, 'analyze').mockRejectedValueOnce(new Error('sidecar down'));
       const aFallback = makeReply();
-      await anomRoutes['GET /analyze']({}, aFallback.reply);
+      await anomRoutes['GET /analyze']({ tenantId: 't-anom' }, aFallback.reply);
       expect(aFallback.res.statusCode).toBe(200);
       expect(aFallback.res.body.alerts).toEqual([]);
 
       const rebRoutes = await registerRoutes(rebalanceRouter);
       jest.spyOn(RebalanceOptimizationService.prototype, 'optimize').mockResolvedValueOnce({ recommendations: [{ id: 'r1' }] } as any);
       const rOk = makeReply();
-      await rebRoutes['GET /matrix']({ user: { tenantId: 't-reb' } }, rOk.reply);
+      await rebRoutes['GET /matrix']({ tenantId: 't-reb', user: { tenantId: 't-reb' } }, rOk.reply);
       expect(rOk.res.body).toEqual({ recommendations: [{ id: 'r1' }] });
 
       jest.spyOn(RebalanceOptimizationService.prototype, 'optimize').mockRejectedValueOnce(new Error('sidecar down'));
       const rFallback = makeReply();
-      await rebRoutes['GET /matrix']({}, rFallback.reply);
+      await rebRoutes['GET /matrix']({ tenantId: 't-reb' }, rFallback.reply);
       expect(rFallback.res.statusCode).toBe(200);
       expect(rFallback.res.body.recommendations).toEqual([]);
     });

@@ -1,5 +1,6 @@
 import { FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../database/prisma';
+import { requireTenantId } from '../../database/tenantContext';
 import {
   OperatorPerformanceService,
   PredictiveSchedulingEngine,
@@ -89,10 +90,7 @@ export const laborRouter: FastifyPluginAsync = async (fastify) => {
 
   fastify.get('/shifts', async (request: any, reply: any) => {
     try {
-      const tenantId =
-        (request.query && typeof request.query.tenantId === 'string' && request.query.tenantId) ||
-        request.tenantId ||
-        'tenant-1';
+      const tenantId = requireTenantId(request);
       const shifts = await (prisma as any).laborShift.findMany({
         where: { tenantId },
         orderBy: { startTime: 'desc' },

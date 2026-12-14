@@ -1,14 +1,15 @@
 import { FastifyRequest, FastifyReply, FastifyPluginAsync } from "fastify";
 import { PurchaseOrderController } from "../controllers/PurchaseOrderController";
 import { prisma } from "../../database/prisma";
+import { requireTenantId } from "../../database/tenantContext";
 
 const router: FastifyPluginAsync = async (fastify) => {
 
 fastify.get("/", async (request: any, reply: any) => {
   try {
-    const tenantId = request.tenantId || (request.query as any)?.tenantId;
+    const tenantId = requireTenantId(request);
     const orders = await prisma.purchaseOrderModel.findMany({
-      where: tenantId ? { tenantId } : undefined,
+      where: { tenantId },
       include: { items: true },
       orderBy: { createdAt: "desc" },
     });

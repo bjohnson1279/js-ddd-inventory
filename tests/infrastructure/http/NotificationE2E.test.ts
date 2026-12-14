@@ -1,4 +1,8 @@
 import request from 'supertest';
+import jwt from 'jsonwebtoken';
+import { authMiddleware } from '../../../src/infrastructure/http/middleware/auth';
+
+const tenantToken = jwt.sign({ actorId: 'user-1', role: 'admin', tenantId: 'tenant-1' }, process.env.JWT_SECRET as string);
 import fastify from "fastify";
 import { notificationRouter } from '../../../src/infrastructure/http/routes/notification.routes';
 import { randomUUID } from "crypto";
@@ -34,6 +38,8 @@ jest.mock('../../../src/infrastructure/database/prisma', () => ({
 }));
 
 const app = fastify();
+// Real auth middleware: the tenant comes from the signed token, as in production.
+app.addHook('preHandler', authMiddleware as any);
 app.register(notificationRouter, { prefix: '/api/notifications' });
 
 describe('Notification E2E', () => {
@@ -51,7 +57,8 @@ describe('Notification E2E', () => {
     notificationStore.set('n1', { id: 'n1', tenantId: 'tenant-1', title: 'Alert', message: 'Low stock', isRead: false });
 
     const res = await request((app as any).server)
-      .get('/api/notifications/tenant-1');
+      .get('/api/notifications/tenant-1')
+      .set('Authorization', `Bearer ${tenantToken}`);
     
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
@@ -62,7 +69,8 @@ describe('Notification E2E', () => {
     notificationStore.set('n1', { id: 'n1', tenantId: 'tenant-1', title: 'Alert', message: 'Low stock', isRead: false });
 
     const res = await request((app as any).server)
-      .patch('/api/notifications/n1/read');
+      .patch('/api/notifications/n1/read')
+      .set('Authorization', `Bearer ${tenantToken}`);
     
     expect(res.status).toBe(200);
     expect(notificationStore.get('n1').isRead).toBe(true);
@@ -71,6 +79,7 @@ describe('Notification E2E', () => {
   it('should save preferences', async () => {
     const res = await request((app as any).server)
       .post('/api/notifications/preferences')
+      .set('Authorization', `Bearer ${tenantToken}`)
       .send({
         userId: 'user-1',
         tenantId: 'tenant-1',

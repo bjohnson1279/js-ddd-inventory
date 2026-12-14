@@ -138,7 +138,7 @@ describe("NotificationController", () => {
 
     (prisma.notificationModel.updateMany as jest.Mock).mockRejectedValueOnce(new Error("offline"));
     const ra2 = makeReply();
-    await NotificationController.readAll({}, ra2);
+    await NotificationController.readAll({ tenantId: "t-read" }, ra2);
     expect(ra2.statusCode).toBe(200);
   });
 
@@ -150,7 +150,7 @@ describe("NotificationController", () => {
       throw domErr;
     });
     (prisma.notificationModel.findMany as jest.Mock).mockResolvedValueOnce([]);
-    await NotificationController.list({}, rListDom);
+    await NotificationController.list({ tenantId: "t1" }, rListDom);
     expect(rListDom.statusCode).toBe(400);
 
     const rList500 = makeReply();
@@ -158,7 +158,7 @@ describe("NotificationController", () => {
       throw new Error("boom");
     });
     (prisma.notificationModel.findMany as jest.Mock).mockResolvedValueOnce([]);
-    await NotificationController.list({}, rList500);
+    await NotificationController.list({ tenantId: "t1" }, rList500);
     expect(rList500.statusCode).toBe(500);
 
     const rReadDom = makeReply();
@@ -178,11 +178,11 @@ describe("NotificationController", () => {
     expect(rAll500.statusCode).toBe(500);
 
     const rCreateDom = makeReply();
-    await NotificationController.create({ get body() { throw domErr; } }, rCreateDom);
+    await NotificationController.create({ tenantId: "t1", get body() { throw domErr; } }, rCreateDom);
     expect(rCreateDom.statusCode).toBe(400);
 
     const rCreate500 = makeReply();
-    await NotificationController.create({ get body() { throw new Error("boom"); } }, rCreate500);
+    await NotificationController.create({ tenantId: "t1", get body() { throw new Error("boom"); } }, rCreate500);
     expect(rCreate500.statusCode).toBe(500);
   });
 });

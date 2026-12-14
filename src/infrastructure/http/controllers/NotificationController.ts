@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply, FastifyPluginAsync } from "fastify";
 import { prisma } from "../../database/prisma";
 import { DomainException } from "../../../domain/exceptions/DomainException";
 import { Logger } from "../../../infrastructure/logging/logger";
+import { requireTenantId } from "../../database/tenantContext";
 
 
 // Store active SSE clients: tenantId -> FastifyReply[]
@@ -12,7 +13,7 @@ const inMemoryNotifications = new Map<string, any>();
 export class NotificationController {
   static async list(request: any, reply: any) {
     try {
-      const tenantId = (request as any).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as any);
       let notifications: any[] = [];
       try {
         notifications = await prisma.notificationModel.findMany({
@@ -39,7 +40,7 @@ export class NotificationController {
   static async read(request: any, reply: any) {
     try {
       const { id } = (request.params as any);
-      const tenantId = (request as any).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as any);
 
       let notification: any = inMemoryNotifications.get(id);
       if (notification && notification.tenantId === tenantId) {
@@ -76,7 +77,7 @@ export class NotificationController {
 
   static async readAll(request: any, reply: any) {
     try {
-      const tenantId = (request as any).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as any);
 
       for (const n of inMemoryNotifications.values()) {
         if (n.tenantId === tenantId) {
@@ -104,7 +105,7 @@ export class NotificationController {
   }
 
   static async subscribe(request: any, reply: any) {
-    const tenantId = (request as any).tenantId || "tenant-1";
+    const tenantId = requireTenantId(request as any);
 
     reply.header("Content-Type", "text/event-stream");
     reply.header("Cache-Control", "no-cache");
@@ -128,7 +129,7 @@ export class NotificationController {
   // Create notification and broadcast it to connected clients
   static async create(request: any, reply: any) {
     try {
-      const tenantId = (request as any).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as any);
       const { title, message, type } = (request.body as any);
 
       if (!title || !message) {
