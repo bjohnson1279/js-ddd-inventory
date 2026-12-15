@@ -5,8 +5,8 @@ import { requireRole } from "../middleware/auth";
 const router: FastifyPluginAsync = async (fastify) => {
 
 fastify.get("/", InventoryController.list);
-fastify.post("/receive", InventoryController.receive);
-fastify.post("/dispatch", InventoryController.dispatch);
+fastify.post("/receive", InventoryController.idempotentReceive);
+fastify.post("/dispatch", InventoryController.idempotentDispatch);
 fastify.post("/count", InventoryController.performCount);
 fastify.get("/fefo-pick", InventoryController.suggestFefoPick);
 fastify.get("/reports/recall/:lotNumber", InventoryController.traceRecall);
