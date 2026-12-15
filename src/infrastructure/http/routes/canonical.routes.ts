@@ -1,8 +1,8 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
-  InsufficientStockError,
-  OptimisticConcurrencyError,
-} from '../../canonical/CanonicalCatalogStockRepository';
+  CanonicalStockMutationHandler,
+  IDEMPOTENCY_KEY_HEADER,
+} from '../../canonical/CanonicalStockMutationHandler';
 import {
   ExtendedEntityNotFoundError,
   InsufficientCostLayersError,
@@ -102,49 +102,21 @@ export default async function canonicalRoutes(fastify: FastifyInstance) {
     return stock;
   });
 
-  fastify.post('/stock/receive', async (request, reply) => {
-    const ctx = requireCanonicalContext(request, reply);
-    if (!ctx) return;
-    const body = (request.body || {}) as any;
-    try {
-      return await ctx.runtime.catalogStock.receiveStock({
-        tenantId: ctx.tenantId,
-        variantId: body.variantId,
-        locationId: body.locationId,
-        quantity: body.quantity,
-        mutationId: body.mutationId,
-        reason: body.reason || 'receive',
-        expectedVersion: body.expectedVersion !== undefined ? Number(body.expectedVersion) : undefined,
-      });
-    } catch (err: any) {
-      if (err instanceof OptimisticConcurrencyError) {
-        return reply.code(409).send({ error: err.message });
-      }
-      throw err;
-    }
-  });
-
-  fastify.post('/stock/dispatch', async (request, reply) => {
-    const ctx = requireCanonicalContext(request, reply);
-    if (!ctx) return;
-    const body = (request.body || {}) as any;
-    try {
-      return await ctx.runtime.catalogStock.dispatchStock({
-        tenantId: ctx.tenantId,
-        variantId: body.variantId,
-        locationId: body.locationId,
-        quantity: body.quantity,
-        mutationId: body.mutationId,
-        reason: body.reason || 'dispatch',
-        expectedVersion: body.expectedVersion !== undefined ? Number(body.expectedVersion) : undefined,
-      });
-    } catch (err: any) {
-      if (err instanceof OptimisticConcurrencyError || err instanceof InsufficientStockError) {
-        return reply.code(409).send({ error: err.message });
-      }
-      throw err;
-    }
-  });
+  // Idempotent: needs an Idempotency-Key header (or mutationId); see CanonicalStockMutationHandler.
+  for (const direction of ['receive', 'dispatch'] as const) {
+    fastify.post(`/stock/${direction}`, async (request, reply) => {
+      const ctx = requireCanonicalContext(request, reply);
+      if (!ctx) return;
+      const result = await new CanonicalStockMutationHandler(ctx.runtime.catalogStock).mutate(
+        direction,
+        ctx.tenantId,
+        request.headers[IDEMPOTENCY_KEY_HEADER],
+        request.body || {}
+      );
+      if (result.headers) reply.headers(result.headers);
+      return reply.code(result.status).send(result.body);
+    });
+  }
 
   fastify.post('/journals', async (request, reply) => {
     const ctx = requireCanonicalContext(request, reply);
