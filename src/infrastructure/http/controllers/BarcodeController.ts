@@ -15,6 +15,12 @@ import { WebSocketManager } from "../../websocket/WebSocketManager";
 import { Logger } from "../../../infrastructure/logging/logger";
 import { RedisCacheService } from "../../cache/RedisCacheService";
 import { requireTenantId } from "../../database/tenantContext";
+import { getCanonicalRuntime } from "../../canonical/CanonicalStorageRuntime";
+import {
+  CanonicalStockMutationHandler,
+  IDEMPOTENCY_KEY_HEADER,
+  stockMutationsUseCanonicalStorage,
+} from "../../canonical/CanonicalStockMutationHandler";
 
 
 export class BarcodeController {
@@ -99,6 +105,9 @@ export class BarcodeController {
   }
 
   static async scan(request: any, reply: any) {
+    if (stockMutationsUseCanonicalStorage()) {
+      return BarcodeController.canonicalScan(request, reply);
+    }
     try {
       const barcodeRepo = (request.server as any).barcodeRepository as IBarcodeRepository;
       const { rawScan, context, payload } = (request.body as any);
@@ -179,6 +188,37 @@ export class BarcodeController {
         reply.status(500).send({ error: "Internal server error" });
       }
     }
+  }
+
+  /**
+   * STORAGE_MODE=canonical: the scan moves stock in the shared schema under the request's
+   * idempotency key, so a replayed offline scan is applied once.
+   */
+  private static async canonicalScan(request: any, reply: any) {
+    const runtime = getCanonicalRuntime();
+    if (!runtime) {
+      return reply.status(503).send({ error: "Canonical storage mode is not enabled (STORAGE_MODE!=canonical)" });
+    }
+    const tenantId = typeof request.user?.tenantId === "string" ? request.user.tenantId.trim() : "";
+    const result = await new CanonicalStockMutationHandler(runtime.catalogStock).scan(
+      tenantId,
+      request.headers?.[IDEMPOTENCY_KEY_HEADER],
+      request.body || {}
+    );
+    if (result.status === 200 && !result.body.replayed) {
+      WebSocketManager.broadcastToTenant(tenantId, {
+        type: "barcode_scanned",
+        rawScan: result.body.barcodeValue,
+        scanValue: result.body.barcodeValue,
+        context: result.body.context,
+        variantId: result.body.variantId,
+        status: "success",
+        payload: { quantityChange: result.body.quantityChange, locationId: result.body.locationId },
+        time: new Date().toISOString(),
+      });
+    }
+    if (result.headers) reply.headers(result.headers);
+    return reply.status(result.status).send(result.body);
   }
 
   static async list(request: any, reply: any) {
