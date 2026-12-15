@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { FastifyRequest, FastifyReply, FastifyPluginAsync } from "fastify";
 import { prisma } from "../../database/prisma";
 import { IBarcodeRepository } from "../../../domain/repositories/IBarcodeRepository";
@@ -21,6 +22,10 @@ import {
   IDEMPOTENCY_KEY_HEADER,
   stockMutationsUseCanonicalStorage,
 } from "../../canonical/CanonicalStockMutationHandler";
+import {
+  idempotentLegacyHandler,
+  LegacyStockMutationGuard,
+} from "../../idempotency/LegacyStockMutationGuard";
 
 
 export class BarcodeController {
@@ -108,9 +113,19 @@ export class BarcodeController {
     if (stockMutationsUseCanonicalStorage()) {
       return BarcodeController.canonicalScan(request, reply);
     }
+    return idempotentLegacyScan(request, reply);
+  }
+
+  /**
+   * Legacy (Prisma) scan. Accepts the client's body ({ barcodeValue, context, scannedAmount,
+   * locationId }) as well as the older { rawScan, context, payload: { amount, locationId } }.
+   * A receiving scan adds stock and a POS scan removes it; with an idempotency key the scan is
+   * applied once (see idempotentLegacyScan).
+   */
+  static async legacyScan(request: any, reply: any) {
     try {
       const barcodeRepo = (request.server as any).barcodeRepository as IBarcodeRepository;
-      const { rawScan, context, payload } = (request.body as any);
+      const { rawScan, context, payload } = normalizeLegacyScanBody(request.body);
 
       if (!rawScan || !context) {
         return reply
@@ -140,9 +155,10 @@ export class BarcodeController {
         }
       }
 
-      // If context is POS and payload has amount, deduct stock for the resolved SKU/variant
+      // A POS scan removes stock and a receiving scan adds it, for the resolved SKU/variant.
       const tenantId = requireTenantId(request as any);
-      if (String(context).toLowerCase() === "pos" && payload && Number(payload.amount) > 0) {
+      const scanContext = String(context).toLowerCase();
+      if ((scanContext === "pos" || scanContext === "receiving") && payload && Number(payload.amount) > 0) {
         const loc = payload.locationId || "default";
         const amount = Number(payload.amount);
         let resolvedSku = variantId;
@@ -150,10 +166,26 @@ export class BarcodeController {
           const variant = await prisma.productVariantModel.findUnique({ where: { id: variantId } });
           if (variant?.sku) resolvedSku = variant.sku;
         } catch {}
-        await prisma.inventoryModel.updateMany({
-          where: { sku: resolvedSku, locationId: loc },
-          data: { quantity: { decrement: amount }, version: { increment: 1 } },
-        });
+        if (scanContext === "pos") {
+          // Never drive stock negative: only a row holding enough stock is decremented.
+          const updated = await prisma.inventoryModel.updateMany({
+            where: { sku: resolvedSku, locationId: loc, quantity: { gte: amount } },
+            data: { quantity: { decrement: amount }, version: { increment: 1 } },
+          });
+          if (updated.count === 0) {
+            return reply.status(409).send({ error: `Insufficient stock for ${resolvedSku} at ${loc}` });
+          }
+        } else {
+          const updated = await prisma.inventoryModel.updateMany({
+            where: { sku: resolvedSku, locationId: loc },
+            data: { quantity: { increment: amount }, version: { increment: 1 } },
+          });
+          if (updated.count === 0) {
+            await prisma.inventoryModel.create({
+              data: { id: crypto.randomUUID(), sku: resolvedSku, locationId: loc, quantity: amount },
+            });
+          }
+        }
         RedisCacheService.getInstance().invalidatePattern(`stock:${tenantId}:*`);
         handled = true;
       }
@@ -231,3 +263,35 @@ export class BarcodeController {
     }
   }
 }
+
+/** Maps the client's scan body onto the legacy { rawScan, context, payload } shape. */
+export function normalizeLegacyScanBody(body: any): { rawScan: any; context: any; payload: any } {
+  const b = body || {};
+  const payload = { ...(b.payload || {}) };
+  if (payload.amount === undefined && b.scannedAmount !== undefined) payload.amount = b.scannedAmount;
+  if (payload.locationId === undefined && b.locationId !== undefined) payload.locationId = b.locationId;
+  const hasPayload = b.payload !== undefined || Object.keys(payload).length > 0;
+  return {
+    rawScan: b.rawScan ?? b.barcodeValue,
+    context: b.context,
+    payload: hasPayload ? payload : undefined,
+  };
+}
+
+const idempotentLegacyScan = idempotentLegacyHandler(
+  (request, reply) => BarcodeController.legacyScan(request, reply),
+  (request) => {
+    const { rawScan, context, payload } = normalizeLegacyScanBody(request.body);
+    return {
+      op: "scan",
+      barcode: rawScan,
+      context: String(context ?? "").toLowerCase(),
+      amount: payload?.amount === undefined ? null : Number(payload.amount),
+      locationId: payload?.locationId || "default",
+    };
+  },
+  {
+    guard: () => new LegacyStockMutationGuard((prisma as any).stockMutationKeyModel),
+    tenantOf: (request) => requireTenantId(request),
+  },
+);

@@ -19,8 +19,35 @@ import { RedisCacheService } from "../../cache/RedisCacheService";
 import { ComplianceLedgerService } from "../../../domain/services/ComplianceLedgerService";
 import { prisma } from "../../database/prisma";
 import crypto from "crypto";
+import { idempotentLegacyHandler, LegacyStockMutationGuard } from "../../idempotency/LegacyStockMutationGuard";
+
+const legacyGuard = () => new LegacyStockMutationGuard((prisma as any).stockMutationKeyModel);
 
 export class InventoryController {
+  /** POST /inventory/receive: with an Idempotency-Key (or body mutationId) a retry is applied once. */
+  static idempotentReceive = idempotentLegacyHandler(
+    (request, reply) => InventoryController.receive(request, reply),
+    (request) => {
+      const b = request.body || {};
+      return {
+        op: "receive", sku: b.sku, amount: b.amount, locationId: b.locationId || "default",
+        unitCostCents: b.unitCostCents, lotNumber: b.lotNumber, expirationDate: b.expirationDate,
+        purchaseOrderId: b.purchaseOrderId,
+      };
+    },
+    { guard: legacyGuard, tenantOf: (request) => requireTenantId(request) },
+  );
+
+  /** POST /inventory/dispatch: with an Idempotency-Key (or body mutationId) a retry is applied once. */
+  static idempotentDispatch = idempotentLegacyHandler(
+    (request, reply) => InventoryController.dispatch(request, reply),
+    (request) => {
+      const b = request.body || {};
+      return { op: "dispatch", sku: b.sku, amount: b.amount, locationId: b.locationId || "default", lotNumber: b.lotNumber };
+    },
+    { guard: legacyGuard, tenantOf: (request) => requireTenantId(request) },
+  );
+
   static async receive(request: any, reply: any) {
     try {
       const repository = (request.server as any)["repository"] as IInventoryRepository;
