@@ -5,6 +5,7 @@ import { ReorderPolicy } from "../../../src/domain/procurement/aggregates/Reorde
 import { SKU } from "../../../src/domain/valueObjects/SKU";
 import { DomainEventDispatcher } from "../../../src/domain/events/DomainEventDispatcher";
 import { PurchaseOrderStatus } from "../../../src/domain/procurement/enums/PurchaseOrderStatus";
+import { tenantLocalStorage } from "../../../src/infrastructure/database/tenantContext";
 
 describe("ReorderPolicyService", () => {
   let reorderPolicyRepo: InMemoryReorderPolicyRepository;
@@ -55,6 +56,25 @@ describe("ReorderPolicyService", () => {
     expect(pos[0].items.length).toBe(1);
     expect(pos[0].items[0].variantId).toBe("SKU-1");
     expect(pos[0].items[0].quantity).toBe(20);
+  });
+
+  it("writes the auto-reorder draft PO to the request's tenant when the caller passes none", async () => {
+    await reorderPolicyRepo.save(new ReorderPolicy("p-1", SKU.create("SKU-1"), "warehouse-1", 5, 20, 2));
+
+    await tenantLocalStorage.run("tenant-ctx", () => service.checkPolicy("SKU-1", "warehouse-1", 4));
+
+    const pos = await poRepo.findAll();
+    expect(pos.length).toBe(1);
+    expect(pos[0].tenantId).toBe("tenant-ctx");
+  });
+
+  it("emits the reorder event but writes no draft PO when no tenant is known", async () => {
+    await reorderPolicyRepo.save(new ReorderPolicy("p-1", SKU.create("SKU-1"), "warehouse-1", 5, 20, 2));
+
+    await service.checkPolicy("SKU-1", "warehouse-1", 4);
+
+    expect(dispatchSpy).toHaveBeenCalled();
+    expect(await poRepo.findAll()).toHaveLength(0);
   });
 
   it("should trigger event but NOT create duplicate PO if a pending PO already exists for the SKU and location", async () => {

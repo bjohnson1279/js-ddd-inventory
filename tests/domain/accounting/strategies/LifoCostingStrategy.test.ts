@@ -69,7 +69,7 @@ describe("LifoCostingStrategy", () => {
 
       expect(() => {
         strategy.calculateCost(layers, 10, variantId);
-      }).toThrowError(
+      }).toThrow(
         `Insufficient stock for variant ${variantId}. Available: 5, Requested: 10.`
       );
     });

@@ -4,6 +4,7 @@ import { prisma } from "../../database/prisma";
 import crypto from "crypto";
 import { Logger } from "../../../infrastructure/logging/logger";
 import { encrypt } from "../../utils/encryption";
+import { requireTenantId } from "../../database/tenantContext";
 
 export class WebhookSubscriptionController {
   static async create(request: AuthenticatedRequest, reply: any) {
@@ -12,7 +13,7 @@ export class WebhookSubscriptionController {
       if (!targetUrl || !secret || !eventTypes || !Array.isArray(eventTypes)) {
         return reply.status(400).send({ error: "Missing or invalid parameters" });
       }
-      const tenantId = request.tenantId || "tenant-1";
+      const tenantId = requireTenantId(request);
       const subscription = await prisma.webhookSubscriptionModel.create({
         data: {
           id: crypto.randomUUID(),
@@ -32,7 +33,7 @@ export class WebhookSubscriptionController {
 
   static async list(request: AuthenticatedRequest, reply: any) {
     try {
-      const tenantId = request.tenantId || "tenant-1";
+      const tenantId = requireTenantId(request);
       const subscriptions = await prisma.webhookSubscriptionModel.findMany({
         where: { tenantId }
       });
@@ -47,7 +48,7 @@ export class WebhookSubscriptionController {
     try {
       const { id } = (request.params as any);
       const { targetUrl, secret, eventTypes, isActive } = (request.body as any);
-      const tenantId = request.tenantId || "tenant-1";
+      const tenantId = requireTenantId(request);
 
       const sub = await prisma.webhookSubscriptionModel.findUnique({ where: { id } });
       if (!sub || sub.tenantId !== tenantId) {
@@ -73,7 +74,7 @@ export class WebhookSubscriptionController {
   static async delete(request: AuthenticatedRequest, reply: any) {
     try {
       const { id } = (request.params as any);
-      const tenantId = request.tenantId || "tenant-1";
+      const tenantId = requireTenantId(request);
 
       const sub = await prisma.webhookSubscriptionModel.findUnique({ where: { id } });
       if (!sub || sub.tenantId !== tenantId) {

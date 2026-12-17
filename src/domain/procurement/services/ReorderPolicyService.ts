@@ -5,6 +5,7 @@ import { DomainEventDispatcher } from "../../events/DomainEventDispatcher";
 import { ReorderPointReachedEvent } from "../../events/ReorderPointReachedEvent";
 import { SKU } from "../../valueObjects/SKU";
 import { Logger } from "../../../infrastructure/logging/logger";
+import { normalizeTenantId, tenantLocalStorage } from "../../../infrastructure/database/tenantContext";
 import { batchSave } from "../../../utils/batchSave";
 import { ReorderPolicy } from "../aggregates/ReorderPolicy";
 
@@ -129,7 +130,7 @@ export class ReorderPolicyService {
     skuStr: string,
     locationId: string,
     currentQuantity: number,
-    tenantId: string = "default-tenant"
+    tenantId?: string
   ): Promise<void> {
     const sku = SKU.create(skuStr);
     const policy = await this.reorderPolicyRepository.findBySkuAndLocation(sku, locationId);
@@ -146,9 +147,19 @@ export class ReorderPolicyService {
       );
       await DomainEventDispatcher.dispatch([event]);
 
+      // Draft POs are tenant data: never write one without a known tenant.
+      const resolvedTenantId = normalizeTenantId(tenantId) ?? normalizeTenantId(tenantLocalStorage.getStore());
+      if (!resolvedTenantId) {
+        Logger.warn({
+          context: "ReorderPolicyService",
+          message: `Skipping auto-reorder draft PO for ${skuStr} at ${locationId}: no tenant context`,
+        });
+        return;
+      }
+
       // 2. Check if a draft/approved/sent purchase order already exists for this vendor/location and includes this sku
       // Optimization: Push O(N) memory filtering down to the database for pending POs
-      const pendingPos = await this.poRepository.findPendingByTenantAndLocationAndVariant(tenantId, locationId, skuStr);
+      const pendingPos = await this.poRepository.findPendingByTenantAndLocationAndVariant(resolvedTenantId, locationId, skuStr);
       const alreadyOrdered = pendingPos.some((po) =>
         po.items.some(
           (item) => item.variantId === skuStr && item.receivedQuantity < item.quantity
@@ -162,7 +173,7 @@ export class ReorderPolicyService {
         await createPoUseCase.execute({
           purchaseOrderNumber: poNumber,
           vendorId: "AUTO-SYSTEM-VENDOR",
-          tenantId,
+          tenantId: resolvedTenantId,
           locationId,
           items: [
             {

@@ -107,7 +107,16 @@ import rebalanceRoutes from "./infrastructure/http/routes/rebalance.routes";
 import roleRoutes from "./infrastructure/http/routes/role.routes";
 import { cycleCountRouter } from "./infrastructure/http/routes/cycleCount.routes";
 import { supplierPortalRouter } from "./infrastructure/http/routes/supplierPortal.routes";
+import { agingRouter } from "./infrastructure/http/routes/aging.routes";
+import { sidecarIntelligenceRouter } from "./infrastructure/http/routes/sidecarIntelligence.routes";
+import { visionRouter } from "./infrastructure/http/routes/vision.routes";
+import { yieldRouter } from "./infrastructure/http/routes/yield.routes";
+import { laborRouter } from "./infrastructure/http/routes/labor.routes";
 import reportRoutes from "./infrastructure/http/routes/report.routes";
+import canonicalRoutes from "./infrastructure/http/routes/canonical.routes";
+import { createCrdtRoutes, PrismaCrdtReplicaStore } from "./infrastructure/http/routes/crdt.routes";
+import { createAutonomousRoutes, PrismaAutonomousLogStore } from "./infrastructure/http/routes/autonomous.routes";
+import { loadCanonicalStorageConfig } from "./infrastructure/canonical/CanonicalStorageRuntime";
 import { WebSocketManager } from "./infrastructure/websocket/WebSocketManager";
 import { authMiddleware, requireRole, AuthenticatedRequest } from "./infrastructure/http/middleware/auth";
 import { IWarehouseLocationRepository } from "./domain/repositories/IWarehouseLocationRepository";
@@ -125,6 +134,7 @@ export const escapeZpl = (value: string | undefined | null): string => {
 
 import { traceMiddleware } from "./infrastructure/http/middleware/traceMiddleware";
 import { platformThrottlingMiddleware } from "./infrastructure/http/middleware/platformThrottling";
+import { requireTenantId } from "./infrastructure/database/tenantContext";
 
 export const parseAllowedOrigins = (frontendUrl?: string): string[] => {
   if (!frontendUrl) {
@@ -162,7 +172,7 @@ const allowedOrigins = parseAllowedOrigins(process.env.FRONTEND_URL);
 app.register(fastifyHelmet);
 
 app.register(fastifyRateLimit, {
-  max: 100,
+  max: parseInt(process.env.RATE_LIMIT_MAX || '100', 10) || 100,
   timeWindow: '1 minute'
 });
 
@@ -264,8 +274,24 @@ export const setupApp = (
   }
   routesRegistered = true;
 
-  app.get('/health', async () => ({ status: 'ok', service: 'js-ddd-inventory' }));
-  app.get('/api/health', async () => ({ status: 'ok', service: 'js-ddd-inventory' }));
+  app.get('/health', async () => {
+    const cfg = loadCanonicalStorageConfig();
+    return {
+      status: 'ok',
+      service: 'js-ddd-inventory',
+      storageMode: cfg.storageMode,
+      canonicalSchema: cfg.isCanonical ? cfg.schema : null,
+    };
+  });
+  app.get('/api/health', async () => {
+    const cfg = loadCanonicalStorageConfig();
+    return {
+      status: 'ok',
+      service: 'js-ddd-inventory',
+      storageMode: cfg.storageMode,
+      canonicalSchema: cfg.isCanonical ? cfg.schema : null,
+    };
+  });
 
   app.register(authRoutes, { prefix: '/api/auth' });
   app.register(shopifyRoutes, { prefix: '/api/shopify' });
@@ -305,8 +331,105 @@ export const setupApp = (
   app.register(rebalanceRoutes, { prefix: '/api/rebalance' });
   app.register(integrationRoutes, { prefix: '/api/integrations' });
   app.register(cycleCountRouter, { prefix: '/api/cycle-count' });
+  app.register(cycleCountRouter, { prefix: '/api/cycle-counts' });
   app.register(supplierPortalRouter, { prefix: '/api/supplier' });
   app.register(intercompanyRouter, { prefix: '/api/intercompany' });
+  app.register(canonicalRoutes, { prefix: '/api/v1/canonical' });
+  app.register(createCrdtRoutes(new PrismaCrdtReplicaStore(prisma)), { prefix: '/api/crdt' });
+  app.register(createAutonomousRoutes(new PrismaAutonomousLogStore(prisma)), { prefix: '/api/autonomous' });
+  app.register(agingRouter, { prefix: '/api/aging' });
+  app.register(sidecarIntelligenceRouter, { prefix: '/api' });
+  app.register(visionRouter, { prefix: '/api/vision' });
+  app.register(yieldRouter, { prefix: '/api/yield' });
+  app.register(laborRouter, { prefix: '/api/labor' });
+
+  // Catalog Products & Variants endpoints
+  app.post("/api/catalog/products", async (request: any, reply: any) => {
+    try {
+      const { id, name } = request.body || {};
+      if (!name) return reply.status(400).send({ error: "Product name is required" });
+      const productId = id || crypto.randomUUID();
+      await prisma.productModel.upsert({
+        where: { id: productId },
+        update: { name },
+        create: { id: productId, name },
+      });
+      reply.status(201).send({ id: productId, name, variants: [] });
+    } catch (err: unknown) {
+      reply.status(500).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post("/api/catalog/products/:productId/variants", async (request: any, reply: any) => {
+    try {
+      const { productId } = request.params || {};
+      const { id, sku, attributes, weightGrams, volumeCubicMeters } = request.body || {};
+      if (!sku) return reply.status(400).send({ error: "Variant SKU is required" });
+      const variantId = id || crypto.randomUUID();
+      const safeAttributes = Array.isArray(attributes) && attributes.length > 0
+        ? attributes
+        : [{ name: "default", value: "standard" }];
+      const variant = await prisma.productVariantModel.upsert({
+        where: { sku },
+        update: {
+          productId,
+          attributes: JSON.stringify(safeAttributes),
+          weightGrams: weightGrams ?? null,
+          volumeCubicMeters: volumeCubicMeters ?? null,
+        },
+        create: {
+          id: variantId,
+          productId,
+          sku,
+          attributes: JSON.stringify(safeAttributes),
+          weightGrams: weightGrams ?? null,
+          volumeCubicMeters: volumeCubicMeters ?? null,
+        },
+      });
+      reply.status(201).send({
+        id: variant.id,
+        productId: variant.productId,
+        sku: variant.sku,
+        attributes: attributes || [],
+      });
+    } catch (err: unknown) {
+      reply.status(500).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get("/api/catalog/products", async (_request: any, reply: any) => {
+    try {
+      const products = await prisma.productModel.findMany({
+        include: { variants: true },
+      });
+      reply.status(200).send(
+        products.map((p: any) => ({
+          id: p.id,
+          name: p.name,
+          variants: (p.variants || []).map((v: any) => ({
+            id: v.id,
+            sku: v.sku,
+            attributes: (() => { try { return JSON.parse(v.attributes); } catch { return []; } })(),
+          })),
+        }))
+      );
+    } catch (err: unknown) {
+      reply.status(500).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get("/api/webhooks/deliveries", async (request: any, reply: any) => {
+    try {
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
+      const deliveries = await prisma.webhookDeliveryModel.findMany({
+        where: { tenantId },
+        orderBy: { createdAt: "desc" },
+      });
+      reply.status(200).send(deliveries);
+    } catch (err: unknown) {
+      reply.status(500).send({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
 
   // Tier-2 Distributed Cache Management Endpoints
   app.get("/api/admin/cache/stats", { preHandler: [requireRole(["admin"])] }, (request: any, reply: any) => {
@@ -320,7 +443,7 @@ export const setupApp = (
 
   app.post("/api/admin/cache/clear", { preHandler: [requireRole(["admin"])] }, (request: any, reply: any) => {
     try {
-      const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? (request.query as any).tenantId : undefined;
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
       const count = RedisCacheService.getInstance().flush(tenantId);
       reply.status(200).send({ success: true, clearedKeysCount: count });
     } catch (e: unknown) {
@@ -333,7 +456,7 @@ export const setupApp = (
   app.post("/api/lots/quarantine", { preHandler: [requireRole(["admin", "warehouse_operator"]) as any] }, async (request: any, reply: any) => {
     try {
       const { lotNumber, variantId, reason } = request.body;
-      const tenantId = (request as AuthenticatedRequest).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
 
       let lot = await prisma.lotBatchModel.findUnique({
         where: { tenantId_lotNumber_variantId: { tenantId, lotNumber, variantId } }
@@ -369,7 +492,7 @@ export const setupApp = (
   app.post("/api/lots/recall", { preHandler: [requireRole(["admin"]) as any] }, async (request: any, reply: any) => {
     try {
       const { lotNumber, variantId, reason } = request.body;
-      const tenantId = (request as AuthenticatedRequest).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
 
       let lot = await prisma.lotBatchModel.findUnique({
         where: { tenantId_lotNumber_variantId: { tenantId, lotNumber, variantId } }
@@ -404,7 +527,7 @@ export const setupApp = (
   app.post("/api/lots/release", { preHandler: [requireRole(["admin", "warehouse_operator"]) as any] }, async (request: any, reply: any) => {
     try {
       const { lotNumber, variantId } = request.body;
-      const tenantId = (request as AuthenticatedRequest).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
 
       const lot = await prisma.lotBatchModel.update({
         where: { tenantId_lotNumber_variantId: { tenantId, lotNumber, variantId } },
@@ -425,7 +548,7 @@ export const setupApp = (
     try {
       const { lotNumber } = request.params;
       const variantId = request.query && typeof (request.query as any).variantId === "string" ? (request.query as any).variantId : "";
-      const tenantId = (request as AuthenticatedRequest).tenantId || "tenant-1";
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
 
       const lot = await prisma.lotBatchModel.findUnique({
         where: { tenantId_lotNumber_variantId: { tenantId, lotNumber, variantId } }
@@ -547,55 +670,36 @@ export const setupApp = (
     });
   });
 
-  app.post("/api/digital-twin/simulate", (request: any, reply: any) => {
-    const { orderWaveCount, activePickersCount } = request.body;
-    const waves = parseInt(orderWaveCount) || 10;
-    const pickers = parseInt(activePickersCount) || 5;
-    const totalOrdersProcessed = waves * 25;
-    reply.send({
-      scenarioId: `SIM-${crypto.randomInt(1000, 10000)}`,
-      durationSeconds: 3600,
-      totalOrdersProcessed,
-      averageFulfillmentTimeMinutes: Math.round((12.5 / (pickers / 5)) * 10) / 10,
-      bottleneckBinId: 'BIN-B-104',
-      throughputPerHour: Math.round((totalOrdersProcessed / 2) * 10) / 10,
-      pickerUtilizationRate: 0.88,
-      congestionHotspots: ['Aisle 2 - High Velocity Rack', 'Dispatch Dock B']
-    });
-  });
-
-  app.post("/api/copilot/query", (request: any, reply: any) => {
-    const { query } = request.body;
-    reply.send({
-      query: query || "What is the stockout risk?",
-      intent: 'INVENTORY_METRICS_QUERY',
-      insights: `Analysis for "${query}": Stock levels are optimal across primary fulfillment nodes. Reorder risk is low.`,
-      metricData: { activeSkus: 1450, totalStockOnHand: 48900, stockoutRiskPercent: 1.2 },
-      suggestedActions: ['Trigger replenishment for SKU-1002', 'Audit Bin B-104 for velocity bottleneck']
-    });
-  });
-
-  app.get("/api/sustainability/emissions-report", (request: any, reply: any) => {
-    const tenantId = request.query && typeof (request.query as any).tenantId === "string" ? (request.query as any).tenantId : "tenant-1";
-    reply.send({
-      tenantId,
-      period: '2026-Q3',
-      transportEmissionsCo2eKg: 12450.80,
-      facilityEmissionsCo2eKg: 3820.40,
-      totalEmissionsCo2eKg: 16271.20,
-      emissionsIntensityPerOrder: 2.34,
-      breakdownByMode: { air: 5800.0, groundExpress: 4200.0, ltl: 2450.80 },
-      generatedAt: new Date().toISOString()
-    });
-  });
+  // Digital Twin, Copilot, and Sustainability Emissions routes are mounted via sidecarIntelligenceRouter above.
 
 
-  app.post("/api/fulfillment/drop-ship", { preHandler: [requireRole(["admin", "warehouse_operator"])] }, (request: any, reply: any) => {
+  app.post("/api/fulfillment/drop-ship", { preHandler: [requireRole(["admin", "warehouse_operator"])] }, async (request: any, reply: any) => {
     try {
       const { orderId, variantId, quantity, supplierId } = request.body;
+      const tenantId = requireTenantId(request as AuthenticatedRequest);
+      const poId = crypto.randomUUID();
+      await prisma.purchaseOrderModel.create({
+        data: {
+          id: poId,
+          purchaseOrderNumber: `DS-${poId.slice(0, 8).toUpperCase()}`,
+          vendorId: supplierId,
+          tenantId,
+          locationId: "default",
+          status: "SENT",
+          items: {
+            create: [{
+              id: crypto.randomUUID(),
+              variantId,
+              quantity: Number(quantity),
+              unitCostCents: 0,
+              receivedQuantity: 0,
+            }],
+          },
+        },
+      });
       reply.send({
         status: "SUCCESS",
-        dropShipPoId: require("crypto").randomUUID(),
+        dropShipPoId: poId,
         orderId,
         variantId,
         quantity,

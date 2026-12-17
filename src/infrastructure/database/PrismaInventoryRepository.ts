@@ -8,7 +8,7 @@ import { ConcurrencyException } from "../../domain/exceptions/ConcurrencyExcepti
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { WebSocketManager } from "../websocket/WebSocketManager";
-import { tenantLocalStorage } from "./tenantContext";
+import { requireTenantId, tenantLocalStorage } from "./tenantContext";
 import { ComplianceLedgerService } from "../../domain/services/ComplianceLedgerService";
 
 export class PrismaInventoryRepository implements IInventoryRepository {
@@ -137,6 +137,9 @@ export class PrismaInventoryRepository implements IInventoryRepository {
   }
 
   async save(item: InventoryItem): Promise<void> {
+    // Resolve the tenant before any write so a missing tenant cannot leave a
+    // stock change behind without its compliance-ledger entry.
+    const tenantId = requireTenantId();
     const events = item.getDomainEvents();
 
     if (this.outboxRepository) {
@@ -221,8 +224,6 @@ export class PrismaInventoryRepository implements IInventoryRepository {
       await DomainEventDispatcher.dispatch(events);
     }
 
-    const tenantId = tenantLocalStorage.getStore() || "tenant-1";
-    
     // Log Stock Adjustment to Compliance Ledger
     await ComplianceLedgerService.logEvent(tenantId, "STOCK_ADJUSTED", {
       sku: item.sku.getValue(),
@@ -249,6 +250,7 @@ export class PrismaInventoryRepository implements IInventoryRepository {
 
   async saveMany(items: InventoryItem[]): Promise<void> {
     if (items.length === 0) return;
+    const tenantId = requireTenantId();
 
     if (this.outboxRepository) {
       const existingItems = await this.prisma.inventoryModel.findMany({
@@ -383,8 +385,6 @@ export class PrismaInventoryRepository implements IInventoryRepository {
         await DomainEventDispatcher.dispatch(allEvents);
       }
     }
-
-    const tenantId = tenantLocalStorage.getStore() || "tenant-1";
 
     // Log Stock Adjustments to Compliance Ledger in bulk
     const ledgerPayloads = items.map(item => ({

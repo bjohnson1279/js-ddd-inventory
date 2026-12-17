@@ -1,3 +1,4 @@
+import { requireTenantId } from "../../database/tenantContext";
 import { FastifyRequest, FastifyReply, FastifyPluginAsync } from 'fastify';
 import { prisma } from '../../database/prisma';
 import { NotificationPrismaRepository } from '../../repositories/NotificationPrismaRepository';
@@ -28,7 +29,7 @@ fastify.post('/preferences', async (request: any, reply: any) => {
   try {
     const prefs = await repo.savePreferences({
       userId: (request.body as any).userId,
-      tenantId: (request.body as any).tenantId,
+      tenantId: requireTenantId(request),
       channel: (request.body as any).channel,
       eventType: (request.body as any).eventType,
       isEnabled: (request.body as any).isEnabled

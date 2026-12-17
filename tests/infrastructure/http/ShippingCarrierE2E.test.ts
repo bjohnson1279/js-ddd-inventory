@@ -46,7 +46,7 @@ describe("Shipping Carrier HTTP API Endpoints", () => {
     carrierService = new MockCarrierService();
 
     // Setup tenant configuration for Accrual method
-    await tenantConfigRepo.save("DEFAULT", new TenantAccountingConfig(AccountingMethod.Accrual, CostingMethod.FIFO, "USD", "01-01"));
+    await tenantConfigRepo.save("tenant-1", new TenantAccountingConfig(AccountingMethod.Accrual, CostingMethod.FIFO, "USD", "01-01"));
 
     setupApp(
       inventoryRepo,
@@ -97,7 +97,7 @@ describe("Shipping Carrier HTTP API Endpoints", () => {
         destinationAddress: "1600 Amphitheatre Pkwy, Mountain View, CA",
         carrier: "UPS Ground",
         locationId: "default",
-        tenantId: "DEFAULT"
+        tenantId: "tenant-1"
       });
 
     expect(labelRes.status).toBe(201);
