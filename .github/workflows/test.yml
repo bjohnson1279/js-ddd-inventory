@@ -37,7 +37,7 @@ jobs:
       DATABASE_URL: "postgresql://postgres:password@localhost:5432/inventory?schema=public"
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Check for Merge Conflict Markers
       run: |
