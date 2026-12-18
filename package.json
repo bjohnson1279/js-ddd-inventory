@@ -58,14 +58,6 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "@hono/node-server": "^2.0.5",
-    "fast-uri": "^3.1.9",
-    "body-parser": "^1.20.6",
-    "hono": "^4.12.27",
-    "valibot": "^1.4.2",
-    "qs": "^6.16.1",
-    "cross-spawn": ">=7.1.1",
-    "js-yaml": "^3.15.2",
     "effect": "^3.22.1",
     "minimatch": ">=11.0.8",
     "glob": ">=14.0.6",
