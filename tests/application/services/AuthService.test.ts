@@ -47,7 +47,7 @@ describe('AuthService Unit Tests', () => {
   });
 
   describe('Asymmetric (RS256) JWKS Token Verification', () => {
-    let keyPair: crypto.KeyPairSyncResult<string, string>;
+    let keyPair: { publicKey: string; privateKey: string };
     let jwk: any;
 
     beforeAll(() => {
