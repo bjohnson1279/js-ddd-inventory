@@ -16,6 +16,11 @@ updates:
     labels:
       - "dependencies"
       - "npm"
+    ignore:
+      # ts-jest 29 supports TypeScript up to 6.x. Drop this once a ts-jest
+      # release lists TypeScript 7 in its peer range.
+      - dependency-name: "typescript"
+        versions: [">=7"]
     groups:
       prisma:
         applies-to: version-updates
