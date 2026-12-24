@@ -15,8 +15,7 @@ export class ReportGeneratorService {
     // Mock query logic based on type
     let data: any[] = [];
     if (def.type === "INVENTORY_VALUATION") {
-      const inventory = await prisma.inventoryModel.findMany({ take: 100 });
-      data = inventory.map(i => ({ sku: i.sku, quantity: i.quantity, location: i.locationId }));
+      data = await this.stockOwnedByTenant(def.tenantId);
     } else {
       data = [{ note: "No data available for this report type" }];
     }
@@ -32,6 +31,38 @@ export class ReportGeneratorService {
     }
 
     throw new Error(`Unsupported format: ${format}`);
+  }
+
+  /**
+   * On-hand stock for one tenant. The `inventories` table has no tenant column, so it cannot be
+   * scoped; cost layers carry the owner and are drawn down on dispatch, so their remaining
+   * quantity is the tenant's stock. Stock received without a unit cost has no layer and is not
+   * listed: leaving it out is safer than showing it to the wrong tenant.
+   */
+  private async stockOwnedByTenant(
+    tenantId: string
+  ): Promise<{ sku: string; quantity: number; location: string }[]> {
+    if (!tenantId) throw new Error("Report definition has no tenant");
+
+    const layers = await prisma.inventoryCostLayerModel.groupBy({
+      by: ["variantId", "locationId"],
+      where: { tenantId, remainingQuantity: { gt: 0 } },
+      _sum: { remainingQuantity: true },
+      orderBy: [{ variantId: "asc" }, { locationId: "asc" }],
+    });
+    if (layers.length === 0) return [];
+
+    const variants = await prisma.productVariantModel.findMany({
+      where: { id: { in: [...new Set(layers.map((l) => l.variantId))] } },
+      select: { id: true, sku: true },
+    });
+    const skuByVariant = new Map(variants.map((v) => [v.id, v.sku]));
+
+    return layers.map((l) => ({
+      sku: skuByVariant.get(l.variantId) ?? l.variantId,
+      quantity: l._sum.remainingQuantity ?? 0,
+      location: l.locationId ?? "default",
+    }));
   }
 
   private async generateCsv(filename: string, data: any[]): Promise<string> {

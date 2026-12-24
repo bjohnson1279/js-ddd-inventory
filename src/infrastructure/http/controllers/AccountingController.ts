@@ -75,6 +75,7 @@ export class AccountingController {
 
   static async getValuationReport(request: any, reply: any) {
     try {
+      const tenantId = requireTenantId(request);
       const locationId = (request.query?.locationId as string) || "default";
       const methodRaw = String(request.query?.method || "FIFO").toUpperCase();
       const method = methodRaw === "WEIGHTED_AVERAGE_COST" ? "WAC" : methodRaw;
@@ -87,9 +88,11 @@ export class AccountingController {
         const variant = await prisma.productVariantModel.findUnique({ where: { sku: item.sku } });
         if (!variant) continue;
         const layers = await prisma.inventoryCostLayerModel.findMany({
-          where: { variantId: variant.id },
+          where: { variantId: variant.id, tenantId },
           orderBy: { receivedAt: "asc" },
         });
+        // `inventories` has no tenant column; a SKU is this tenant's only if it holds a cost layer.
+        if (layers.length === 0) continue;
         const activeLayers = layers.filter((l: any) => l.remainingQuantity > 0);
         const totalReceivedQty = layers.reduce((s: number, l: any) => s + l.originalQuantity, 0);
         const dispatchedQty = Math.max(0, totalReceivedQty - item.quantity);
@@ -99,7 +102,7 @@ export class AccountingController {
 
         if (activeTotalQty === item.quantity && method === "FIFO") {
           totalValueCents = activeLayers.reduce((s: number, l: any) => s + l.remainingQuantity * l.unitCostCents, 0);
-        } else if (layers.length > 0) {
+        } else {
           // Compute exact remaining carrying value under FIFO, LIFO, or WAC
           if (method === "WAC") {
             const totalInitVal = layers.reduce((s: number, l: any) => s + l.originalQuantity * l.unitCostCents, 0);
