@@ -1,5 +1,6 @@
 process.env.JWT_SECRET = process.env.JWT_SECRET || "dummy_jwt_secret";
 
+import rateLimit from "@fastify/rate-limit";
 import crypto from "crypto";
 import fs from "fs";
 import Fastify, { FastifyInstance } from "fastify";
@@ -33,6 +34,7 @@ describe("Report tenant isolation (PostgreSQL)", () => {
 
   beforeAll(async () => {
     app = Fastify();
+    await app.register(rateLimit, { max: 1000, timeWindow: "1 minute" });
     app.addHook("preHandler", authMiddleware as any);
     await app.register(reportRoutes, { prefix: "/api/reports" });
     await app.register(accountingRoutes, { prefix: "/api/accounting" });
