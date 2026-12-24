@@ -3,6 +3,15 @@ import { AuthenticatedRequest } from "../middleware/auth";
 import { prisma } from "../../database/prisma";
 import { requireTenantId } from "../../database/tenantContext";
 
+/** Report definitions are looked up by id and tenant together, so another tenant's id is a plain 404. */
+async function ownsReport(tenantId: string, reportId: string): Promise<boolean> {
+  const report = await prisma.reportDefinitionModel.findFirst({
+    where: { id: reportId, tenantId },
+    select: { id: true },
+  });
+  return report !== null;
+}
+
 export class ReportController {
   static async createReport(request: AuthenticatedRequest, reply: any) {
     try {
@@ -42,8 +51,12 @@ export class ReportController {
 
   static async scheduleReport(request: AuthenticatedRequest, reply: any) {
     try {
+      const tenantId = requireTenantId(request);
       const { id } = (request.params as any);
       const { cronExpression, deliveryMethod } = (request.body as any);
+      if (!(await ownsReport(tenantId, id))) {
+        return reply.status(404).send({ error: "Report not found" });
+      }
 
       // In real code, parse cron string to calculate nextRunAt. We use a mock date for scaffolding.
       const nextRunAt = new Date(Date.now() + 60 * 60 * 1000); 
@@ -65,9 +78,13 @@ export class ReportController {
 
   static async executeReport(request: AuthenticatedRequest, reply: any) {
     try {
+      const tenantId = requireTenantId(request);
       const { id } = (request.params as any);
       const { format } = (request.body as any); // csv, pdf, xlsx
-      
+      if (!(await ownsReport(tenantId, id))) {
+        return reply.status(404).send({ error: "Report not found" });
+      }
+
       const execution = await prisma.reportExecutionModel.create({
         data: {
           reportDefinitionId: id,

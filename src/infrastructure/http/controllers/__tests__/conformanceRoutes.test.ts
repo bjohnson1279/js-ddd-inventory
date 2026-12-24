@@ -94,7 +94,16 @@ describe('Express conformance routes and controller coverage', () => {
       await AccountingController.getValuationReport(req, reply);
       expect(reply.statusCode).toBe(200);
       expect(reply.body[0].totalValueCents).toBe(expected);
+      expect(prisma.inventoryCostLayerModel.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ where: { variantId: 'var-val', tenantId: 't-val' } })
+      );
     }
+
+    // A SKU with no cost layer for this tenant belongs to someone else and is not listed.
+    jest.spyOn(prisma.inventoryCostLayerModel, 'findMany').mockResolvedValue([]);
+    const other = makeReply();
+    await AccountingController.getValuationReport({ tenantId: 't-other', query: { locationId: 'default' } } as any, other);
+    expect(other.body).toEqual([]);
   });
 
   test('anomalyDetectionRoutes and rebalanceRoutes return fallback 200 schemas when sidecar is offline', async () => {

@@ -6,6 +6,7 @@ jest.mock("../../../../src/infrastructure/database/prisma", () => ({
     reportDefinitionModel: {
       create: jest.fn(),
       findMany: jest.fn(),
+      findFirst: jest.fn(),
     },
     reportScheduleModel: {
       create: jest.fn(),
@@ -67,27 +68,43 @@ describe("ReportController", () => {
   });
 
   it("scheduleReport and executeReport handle success and 500", async () => {
+    (prisma.reportDefinitionModel.findFirst as jest.Mock).mockResolvedValue({ id: "rep-1" });
     (prisma.reportScheduleModel.create as jest.Mock).mockResolvedValueOnce({ id: "sched-1" });
     const rSched = makeReply();
-    await ReportController.scheduleReport({ params: { id: "rep-1" }, body: { cronExpression: "0 * * * *" } } as any, rSched);
+    await ReportController.scheduleReport({ tenantId: "t1", params: { id: "rep-1" }, body: { cronExpression: "0 * * * *" } } as any, rSched);
     expect(rSched.statusCode).toBe(201);
 
     (prisma.reportScheduleModel.create as jest.Mock).mockRejectedValueOnce(new Error("fail"));
     const rSchedErr = makeReply();
-    await ReportController.scheduleReport({ params: { id: "rep-1" }, body: {} } as any, rSchedErr);
+    await ReportController.scheduleReport({ tenantId: "t1", params: { id: "rep-1" }, body: {} } as any, rSchedErr);
     expect(rSchedErr.statusCode).toBe(500);
 
     (prisma.reportExecutionModel.create as jest.Mock).mockResolvedValueOnce({ id: "exec-1" });
     (prisma.outboxEventModel.create as jest.Mock).mockResolvedValueOnce({});
     const rExec = makeReply();
-    await ReportController.executeReport({ params: { id: "rep-1" }, body: {} } as any, rExec);
+    await ReportController.executeReport({ tenantId: "t1", params: { id: "rep-1" }, body: {} } as any, rExec);
     expect(rExec.statusCode).toBe(202);
     expect(rExec.body.executionId).toBe("exec-1");
 
     (prisma.reportExecutionModel.create as jest.Mock).mockRejectedValueOnce(new Error("fail"));
     const rExecErr = makeReply();
-    await ReportController.executeReport({ params: { id: "rep-1" }, body: { format: "pdf" } } as any, rExecErr);
+    await ReportController.executeReport({ tenantId: "t1", params: { id: "rep-1" }, body: { format: "pdf" } } as any, rExecErr);
     expect(rExecErr.statusCode).toBe(500);
+  });
+
+  it("scheduleReport and executeReport return 404 and write nothing for a report the tenant does not own", async () => {
+    (prisma.reportDefinitionModel.findFirst as jest.Mock).mockResolvedValue(null);
+    for (const action of [ReportController.scheduleReport, ReportController.executeReport]) {
+      const reply = makeReply();
+      await action({ tenantId: "t2", params: { id: "rep-1" }, body: { cronExpression: "0 9 * * *" } } as any, reply);
+      expect(reply.statusCode).toBe(404);
+      expect(prisma.reportDefinitionModel.findFirst).toHaveBeenLastCalledWith(
+        expect.objectContaining({ where: { id: "rep-1", tenantId: "t2" } })
+      );
+    }
+    expect(prisma.reportScheduleModel.create).not.toHaveBeenCalled();
+    expect(prisma.reportExecutionModel.create).not.toHaveBeenCalled();
+    expect(prisma.outboxEventModel.create).not.toHaveBeenCalled();
   });
 
   it("getSharedLink handles 404, 403 expired, 200 valid, and 500", async () => {

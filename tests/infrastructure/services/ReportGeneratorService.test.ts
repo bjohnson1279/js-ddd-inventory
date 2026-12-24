@@ -15,6 +15,12 @@ jest.mock("../../../src/infrastructure/database/prisma", () => ({
     inventoryModel: {
       findMany: jest.fn(),
     },
+    inventoryCostLayerModel: {
+      groupBy: jest.fn(),
+    },
+    productVariantModel: {
+      findMany: jest.fn(),
+    },
   },
 }));
 
@@ -83,17 +89,34 @@ describe("ReportGeneratorService", () => {
   it("should generate a CSV report for INVENTORY_VALUATION", async () => {
     (prisma.reportDefinitionModel.findUnique as jest.Mock).mockResolvedValue({
       id: "report-1",
+      tenantId: "t1",
       type: "INVENTORY_VALUATION",
     });
-    (prisma.inventoryModel.findMany as jest.Mock).mockResolvedValue([
-      { sku: "SKU1", quantity: 10, locationId: "LOC1" },
+    (prisma.inventoryCostLayerModel.groupBy as jest.Mock).mockResolvedValue([
+      { variantId: "var-1", locationId: "LOC1", _sum: { remainingQuantity: 10 } },
     ]);
+    (prisma.productVariantModel.findMany as jest.Mock).mockResolvedValue([{ id: "var-1", sku: "SKU1" }]);
 
     const result = await reportGeneratorService.generateReport("report-1", "exec-1", "csv");
 
     expect(result).toMatch(/\/uploads\/reports\/inventory_valuation_exec-1.csv/);
     expect(prisma.reportDefinitionModel.findUnique).toHaveBeenCalledWith({ where: { id: "report-1" } });
-    expect(prisma.inventoryModel.findMany).toHaveBeenCalledWith({ take: 100 });
+    expect(prisma.inventoryCostLayerModel.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { tenantId: "t1", remainingQuantity: { gt: 0 } } })
+    );
+    // `inventories` has no tenant column, so the report must never read it.
+    expect(prisma.inventoryModel.findMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses to generate when the definition has no tenant", async () => {
+    (prisma.reportDefinitionModel.findUnique as jest.Mock).mockResolvedValue({
+      id: "report-1",
+      tenantId: "",
+      type: "INVENTORY_VALUATION",
+    });
+
+    await expect(reportGeneratorService.generateReport("report-1", "exec-1", "csv")).rejects.toThrow("no tenant");
+    expect(prisma.inventoryCostLayerModel.groupBy).not.toHaveBeenCalled();
   });
 
   it("should generate an XLSX report with empty data if type is not INVENTORY_VALUATION", async () => {
@@ -111,11 +134,13 @@ describe("ReportGeneratorService", () => {
   it("should generate a PDF report", async () => {
     (prisma.reportDefinitionModel.findUnique as jest.Mock).mockResolvedValue({
       id: "report-3",
+      tenantId: "t1",
       type: "INVENTORY_VALUATION",
     });
-    (prisma.inventoryModel.findMany as jest.Mock).mockResolvedValue([
-      { sku: "SKU2", quantity: 20, locationId: "LOC2" },
+    (prisma.inventoryCostLayerModel.groupBy as jest.Mock).mockResolvedValue([
+      { variantId: "var-2", locationId: "LOC2", _sum: { remainingQuantity: 20 } },
     ]);
+    (prisma.productVariantModel.findMany as jest.Mock).mockResolvedValue([{ id: "var-2", sku: "SKU2" }]);
 
     const result = await reportGeneratorService.generateReport("report-3", "exec-3", "pdf");
 
@@ -125,8 +150,11 @@ describe("ReportGeneratorService", () => {
   it("should throw an error for unsupported format", async () => {
     (prisma.reportDefinitionModel.findUnique as jest.Mock).mockResolvedValue({
       id: "report-4",
+      tenantId: "t1",
       type: "INVENTORY_VALUATION",
     });
+
+    (prisma.inventoryCostLayerModel.groupBy as jest.Mock).mockResolvedValue([]);
 
     await expect(reportGeneratorService.generateReport("report-4", "exec-4", "txt")).rejects.toThrow("Unsupported format: txt");
   });
