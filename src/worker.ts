@@ -26,10 +26,16 @@ WebhookDeliveryWorker.start(intervalMs);
 
 import { ReportSchedulerWorker } from "./infrastructure/workers/ReportSchedulerWorker";
 import { ReportGenerationWorker } from "./infrastructure/workers/ReportGenerationWorker";
+import { startCanonicalReportWorker, stopCanonicalReportWorker } from "./infrastructure/workers/CanonicalReportWorker";
+import { reportsUseCanonicalStorage } from "./infrastructure/canonical/CanonicalReportHandler";
 import { DomainEventDispatcher } from "./domain/events/DomainEventDispatcher";
 
 const reportScheduler = new ReportSchedulerWorker();
-reportScheduler.start(60000); // Check schedules every minute
+if (reportsUseCanonicalStorage()) {
+  startCanonicalReportWorker();
+} else {
+  reportScheduler.start(60000); // Check schedules every minute
+}
 
 const reportWorker = new ReportGenerationWorker();
 DomainEventDispatcher.register("ReportExecutionRequested", async (event: any) => {
@@ -54,6 +60,7 @@ Logger.info({ context: "Worker", message: `[Worker] Outbox worker started (polli
     outboxProcessor.stop();
     WebhookDeliveryWorker.stop();
     reportScheduler.stop();
+    stopCanonicalReportWorker();
     await safeDisconnect();
     process.exit(0);
   });
@@ -63,6 +70,7 @@ Logger.info({ context: "Worker", message: `[Worker] Outbox worker started (polli
     outboxProcessor.stop();
     WebhookDeliveryWorker.stop();
     reportScheduler.stop();
+    stopCanonicalReportWorker();
     await safeDisconnect();
     process.exit(0);
   });
