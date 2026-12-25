@@ -1,6 +1,7 @@
 process.env.SERVERLESS = "true";
 process.env.DISABLE_WORKERS = "true";
 process.env.ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || "test-encryption-key-for-lambda-unit-tests";
+process.env.SHOPIFY_API_SECRET = process.env.SHOPIFY_API_SECRET || "test-shopify-secret-for-lambda-unit-tests";
 
 function makeApiGwV2Event(method: string, path: string) {
   return {
