@@ -15,6 +15,7 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@fastify/aws-lambda": "^6.4.2",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
@@ -47,8 +48,8 @@
     "@types/pg": "^8.23.1",
     "@types/pg-format": "^1.0.5",
     "@types/supertest": "^7.2.1",
-    "@types/ws": "^8.18.2",
     "@types/uuid": "^11.0.0",
+    "@types/ws": "^8.18.2",
     "jest": "^30.5.2",
     "nodemon": "^3.0.2",
     "prisma": "^7.10.1",
