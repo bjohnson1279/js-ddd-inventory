@@ -713,11 +713,20 @@ export const setupApp = (
 };
 
 
-const start = async () => {
-  let repository: IInventoryRepository;
+let appInitPromise: Promise<void> | null = null;
 
-  // Run TimescaleDB migration query when connecting to Postgres
-  try {
+export const initApp = async () => {
+  if (!appInitPromise) {
+    appInitPromise = (async () => {
+    let repository: IInventoryRepository;
+    const skipMigrations =
+      process.env.SKIP_STARTUP_MIGRATIONS === "true" ||
+      Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME) ||
+      process.env.SERVERLESS === "true";
+
+    // Run TimescaleDB migration query when connecting to Postgres (skipped in serverless cold starts)
+    if (!skipMigrations) {
+      try {
     await prisma.$executeRaw`CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE;`;
     Logger.info({ message: "TimescaleDB extension enabled." });
     const isHypertable = await prisma.$queryRaw<unknown[]>`
@@ -762,9 +771,10 @@ const start = async () => {
 
     // Set up PostgreSQL Row-Level Security (RLS) policies
     await enableRowLevelSecurity(prisma);
-  } catch (e) {
-    Logger.info({ context: "index", message: `Database/TimescaleDB setup skipped/warning: ${(e as Error).message}` });
-  }
+      } catch (e) {
+        Logger.info({ context: "index", message: `Database/TimescaleDB setup skipped/warning: ${(e as Error).message}` });
+      }
+    }
 
   if (process.env.DB_HOST) {
     Logger.info({ context: "index", message: "Initializing PostgreSQL Repository..." });
@@ -775,7 +785,9 @@ const start = async () => {
       password: process.env.DB_PASSWORD,
       database: process.env.DB_NAME,
     });
-    await pgRepo.initialize();
+    if (!skipMigrations) {
+      await pgRepo.initialize();
+    }
     repository = pgRepo;
   } else {
     Logger.info({ context: "index", message: "Initializing Prisma Repository..." });
@@ -811,32 +823,48 @@ const start = async () => {
       ? new RabbitMQMessageBroker(rabbitMqUrl)
       : new InMemoryMessageBroker();
 
-  setupApp(
-    repository,
-    barcodeRepo,
-    serialRepo,
-    costLayerRepo,
-    journalRepo,
-    tenantConfigRepo,
-    processedWebhookRepo,
-    outboxRepo,
-    purchaseOrderRepo,
-    reorderPolicyRepo,
-    reorderPolicyService,
-    inventoryAuditRepo,
-    rmaRepo,
-    quarantineRepo,
-    messageBroker,
-    dispatchRecordRepo,
-    demandForecastRepo,
-    shipmentRepo,
-    carrierService,
-    warehouseLocationRepo,
-    productRepo,
-    emailService
-  );
+    setupApp(
+      repository,
+      barcodeRepo,
+      serialRepo,
+      costLayerRepo,
+      journalRepo,
+      tenantConfigRepo,
+      processedWebhookRepo,
+      outboxRepo,
+      purchaseOrderRepo,
+      reorderPolicyRepo,
+      reorderPolicyService,
+      inventoryAuditRepo,
+      rmaRepo,
+      quarantineRepo,
+      messageBroker,
+      dispatchRecordRepo,
+      demandForecastRepo,
+      shipmentRepo,
+      carrierService,
+      warehouseLocationRepo,
+      productRepo,
+      emailService
+    );
+    })();
+  }
+  await appInitPromise;
+  return app;
+};
+
+const start = async () => {
+  await initApp();
 
   if (process.env.DISABLE_WORKERS !== "true") {
+    const outboxRepo = new PrismaOutboxRepository();
+    const kafkaUrl = process.env.KAFKA_URL;
+    const rabbitMqUrl = process.env.RABBITMQ_URL;
+    const messageBroker = kafkaUrl
+      ? new KafkaMessageBroker(kafkaUrl)
+      : rabbitMqUrl
+        ? new RabbitMQMessageBroker(rabbitMqUrl)
+        : new InMemoryMessageBroker();
     const outboxProcessor = new OutboxProcessor(outboxRepo, messageBroker);
     outboxProcessor.start(3000);
     WebhookDeliveryWorker.start(2000);
@@ -846,10 +874,17 @@ const start = async () => {
   const server = app.listen({ port: typeof port === "string" ? parseInt(port) : port, host }, () => {
     Logger.info({ context: "index", message: `Server is running on port ${port}` });
   });
-  WebSocketManager.init(app.server);
+  if (process.env.DISABLE_WEBSOCKETS !== "true") {
+    WebSocketManager.init(app.server);
+  }
+  return server;
 };
 
-if (process.env.NODE_ENV !== "test") {
+if (
+  process.env.NODE_ENV !== "test" &&
+  !process.env.AWS_LAMBDA_FUNCTION_NAME &&
+  process.env.SERVERLESS !== "true"
+) {
   start().catch((err) => {
     Logger.error({ message: "Failed to start server", error: err instanceof Error ? err.message : String(err) });
     process.exit(1);
