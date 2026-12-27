@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Express.js API for a retail inventory system using DDD",
   "main": "src/index.ts",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "start": "ts-node src/index.ts",
     "start:worker": "ts-node src/worker.ts",
