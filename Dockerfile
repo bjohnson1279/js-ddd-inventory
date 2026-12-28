@@ -1,5 +1,5 @@
 # Stage 1: build
-FROM node:24 AS builder
+FROM node:26 AS builder
 WORKDIR /app
 
 COPY package*.json ./
@@ -12,7 +12,7 @@ RUN npx prisma generate
 RUN npm run build
 
 # Stage 2: production image
-FROM node:24-slim
+FROM node:26-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
