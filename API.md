@@ -7,7 +7,7 @@ This document describes the complete set of HTTP endpoints available in the Node
 ## 🔐 Authentication & Users
 
 ### 1. Register / Organization Setup
-Initialize organization details and register the root admin user.
+Initialize organization details and register the root admin user. Each installation holds one organization, so this works once; after that it returns `409 Conflict`, and new users need an invitation from an admin.
 
 *   **URL**: `/api/auth/setup`
 *   **Method**: `POST`

@@ -7,6 +7,7 @@ const tenants = new Map<string, any>();
 const mockPrisma: any = {
   tenantModel: {
     findUnique: jest.fn(async ({ where }: any) => tenants.get(where.id) ?? null),
+    count: jest.fn(async () => tenants.size),
     create: jest.fn(async ({ data }: any) => {
       if (tenants.has(data.id)) throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
       tenants.set(data.id, data);
@@ -19,6 +20,14 @@ const mockPrisma: any = {
   roleModel: { findMany: jest.fn(async () => []), createMany: jest.fn(async () => ({})) },
   rolePermissionModel: { findUnique: jest.fn(async () => ({})), create: jest.fn(async () => ({})) },
 };
+// Runs one transaction at a time, like the advisory lock that setup takes
+let queue: Promise<unknown> = Promise.resolve();
+mockPrisma.$executeRaw = jest.fn(async () => 1);
+mockPrisma.$transaction = jest.fn((work: any) => {
+  const result = queue.then(() => work(mockPrisma));
+  queue = result.catch(() => undefined);
+  return result;
+});
 jest.mock("../../../src/infrastructure/database/prisma", () => ({ prisma: mockPrisma }));
 
 import { AuthController } from "../../../src/infrastructure/http/controllers/AuthController";
@@ -55,6 +64,7 @@ describe("organization setup against a database", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     tenants.clear();
+    delete process.env.ALLOW_MULTIPLE_ORGANIZATIONS;
   });
 
   // The organization is only in the database, as it is after a restart.
@@ -90,5 +100,28 @@ describe("organization setup against a database", () => {
       name: "Acme",
       users: { create: { email: "alice@acme.com", active: true, userRoles: { create: { roleId: "admin" } } } },
     });
+  });
+
+  const other = { ...mallory, tenantId: "tenant-other" };
+
+  it("allows only one organization", async () => {
+    tenants.set("tenant-acme", { id: "tenant-acme" });
+    const refused = await setup(other);
+    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringContaining("already has an organization") } });
+    expect([...tenants.keys()]).toEqual(["tenant-acme"]);
+  });
+
+  it("lets only one of two simultaneous requests create the first organization", async () => {
+    mockPrisma.tenantModel.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    const results = await Promise.all([setup({ ...alice, tenantId: "tenant-first" }), setup(other)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(tenants.size).toBe(1);
+    expect(mockPrisma.$executeRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([["true", 200], ["false", 409], ["1", 409]])("with ALLOW_MULTIPLE_ORGANIZATIONS=%s, answers %i to a second one", async (value, status) => {
+    process.env.ALLOW_MULTIPLE_ORGANIZATIONS = value as string;
+    tenants.set("tenant-acme", { id: "tenant-acme" });
+    expect((await setup({ ...other, tenantId: `tenant-${value}` })).status).toBe(status);
   });
 });

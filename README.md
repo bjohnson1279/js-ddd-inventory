@@ -89,6 +89,7 @@ Once the containers are running, navigate to `http://localhost:3080` to access t
 | `SHOPIFY_ACCESS_TOKEN` | Shopify Admin Access Token | - |
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:password@127.0.0.1:5432/inventory?schema=public` |
 | `JWT_SECRET` | Secret key used for signing authentication tokens | - |
+| `ALLOW_MULTIPLE_ORGANIZATIONS` | Set to `true` only in test environments. Each installation holds one organization, because stock and products are not separated between organizations | `false` |
 | `KAFKA_URL` | Kafka broker URL for event streaming | `host.docker.internal:9092` |
 | `COMPLIANCE_PRIVATE_KEY` | Private signing key for immutable compliance ledger records | - |
 | `ENCRYPTION_KEY` | AES-256 cryptographic key used for sensitive payload encryption | - |
