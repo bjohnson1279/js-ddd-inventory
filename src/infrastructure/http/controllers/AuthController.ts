@@ -26,6 +26,14 @@ export function getInMemoryUser(keyOrId: string) {
 
 const ORGANIZATION_EXISTS = "This organization is already set up. Ask one of its admins for an invitation.";
 
+const ONE_ORGANIZATION = "This installation already has an organization. Ask one of its admins for an invitation.";
+
+/**
+ * Stock, products and other tables do not record their organization, so organizations that
+ * share an installation would share them. The switch is only for test environments.
+ */
+const allowsMultipleOrganizations = () => process.env.ALLOW_MULTIPLE_ORGANIZATIONS === "true";
+
 /** Two requests for the same new organization: the first one wins. */
 const ifTaken = (error: { code?: string }): null => {
   if (error.code === "P2002") return null;
@@ -61,6 +69,11 @@ export class AuthController {
         : (await prisma.tenantModel.findUnique({ where: { id: tenantId } })) !== null;
       if (exists) {
         return reply.status(409).send({ error: ORGANIZATION_EXISTS });
+      }
+      const multiple = allowsMultipleOrganizations();
+      const occupied = isTestMode ? inMemoryTenants.size > 0 : (await prisma.tenantModel.count()) > 0;
+      if (occupied && !multiple) {
+        return reply.status(409).send({ error: ONE_ORGANIZATION });
       }
 
       const adminId = crypto.randomUUID();
@@ -184,18 +197,25 @@ export class AuthController {
           }
         }
 
-        // One write, so that an organization never exists without its admin
-        const created = await prisma.tenantModel.create({
-          data: {
-            id: tenantId,
-            name: orgName,
-            users: {
-              create: { id: adminId, email, passwordHash, name: adminName, active: true, userRoles: { create: { roleId: "admin" } } }
-            }
+        const created = await prisma.$transaction(async (tx) => {
+          if (!multiple) {
+            // One setup at a time, so that two requests cannot both create the first organization
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('organization-setup'))`;
+            if ((await tx.tenantModel.count()) > 0) return null;
           }
+          // One write, so that an organization never exists without its admin
+          return tx.tenantModel.create({
+            data: {
+              id: tenantId,
+              name: orgName,
+              users: {
+                create: { id: adminId, email, passwordHash, name: adminName, active: true, userRoles: { create: { roleId: "admin" } } }
+              }
+            }
+          });
         }).catch(ifTaken);
         if (!created) {
-          return reply.status(409).send({ error: ORGANIZATION_EXISTS });
+          return reply.status(409).send({ error: multiple ? ORGANIZATION_EXISTS : ONE_ORGANIZATION });
         }
       }
 
