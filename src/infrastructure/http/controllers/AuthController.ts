@@ -24,6 +24,14 @@ export function getInMemoryUser(keyOrId: string) {
   return inMemoryUsers.get(keyOrId);
 }
 
+const ORGANIZATION_EXISTS = "This organization is already set up. Ask one of its admins for an invitation.";
+
+/** Two requests for the same new organization: the first one wins. */
+const ifTaken = (error: { code?: string }): null => {
+  if (error.code === "P2002") return null;
+  throw error;
+};
+
 export class AuthController {
   static async setup(request: any, reply: any) {
     try {
@@ -47,22 +55,13 @@ export class AuthController {
       const email = adminEmail.toLowerCase().trim();
       const key = `${tenantId}:${email}`;
 
-      let existingInMemory = inMemoryUsers.get(key);
-      if (existingInMemory) {
-        return reply.status(400).send({ error: `Admin user with email ${email} already exists for tenant.` });
+      // Setup needs no login, so it must never touch an organization that already exists.
+      const exists = isTestMode
+        ? inMemoryTenants.has(tenantId)
+        : (await prisma.tenantModel.findUnique({ where: { id: tenantId } })) !== null;
+      if (exists) {
+        return reply.status(409).send({ error: ORGANIZATION_EXISTS });
       }
-
-      if (!isTestMode) {
-        try {
-          let tenant = await prisma.tenantModel.findUnique({ where: { id: tenantId } });
-          if (!tenant) {
-            await prisma.tenantModel.create({
-              data: { id: tenantId, name: orgName }
-            });
-          }
-        } catch (e) {}
-      }
-      inMemoryTenants.set(tenantId, { id: tenantId, name: orgName });
 
       const adminId = crypto.randomUUID();
       const passwordHash = hashPassword(adminPassword);
@@ -75,138 +74,134 @@ export class AuthController {
         active: true,
         userRoles: [{ role: { id: "admin", name: "admin" } }]
       };
-      inMemoryUsers.set(key, userObj);
-      inMemoryUsers.set(adminId, userObj);
-
       if (!isTestMode) {
-        try {
-          const systemPermissions = [
-            { id: "inventory:view", resource: "inventory", action: "view" },
-            { id: "inventory:adjust", resource: "inventory", action: "adjust" },
-            { id: "inventory:transfer", resource: "inventory", action: "transfer" },
-            { id: "inventory:receive", resource: "inventory", action: "receive" },
-            { id: "inventory:dispatch", resource: "inventory", action: "dispatch" },
-            { id: "inventory:allocate", resource: "inventory", action: "allocate" },
-            { id: "product:view", resource: "product", action: "view" },
-            { id: "product:create", resource: "product", action: "create" },
-            { id: "product:edit", resource: "product", action: "edit" },
-            { id: "user:view", resource: "user", action: "view" },
-            { id: "user:manage", resource: "user", action: "manage" },
-            { id: "user:edit_role", resource: "user", action: "edit_role" },
-            { id: "approval:view", resource: "approval", action: "view" },
-            { id: "approval:manage", resource: "approval", action: "manage" },
-            { id: "warehouse:view", resource: "warehouse", action: "view" },
-            { id: "warehouse:manage", resource: "warehouse", action: "manage" },
-            { id: "order:view", resource: "order", action: "view" },
-            { id: "purchase_order:view", resource: "purchase_order", action: "view" },
-            { id: "purchase_order:create", resource: "purchase_order", action: "create" },
-            { id: "purchase_order:place", resource: "purchase_order", action: "place" },
-            { id: "purchase_order:receive", resource: "purchase_order", action: "receive" },
-            { id: "purchase_order:cancel", resource: "purchase_order", action: "cancel" },
-            { id: "rma:view", resource: "rma", action: "view" },
-            { id: "rma:create", resource: "rma", action: "create" },
-            { id: "rma:authorize", resource: "rma", action: "authorize" },
-            { id: "rma:receive", resource: "rma", action: "receive" },
-            { id: "rma:resolve", resource: "rma", action: "resolve" },
-            { id: "serial:view", resource: "serial", action: "view" },
-            { id: "serial:sell", resource: "serial", action: "sell" },
-            { id: "serial:return", resource: "serial", action: "return" },
-            { id: "serial:receive", resource: "serial", action: "receive" },
-            { id: "kit:view", resource: "kit", action: "view" },
-            { id: "kit:assemble", resource: "kit", action: "assemble" },
-            { id: "kit:disassemble", resource: "kit", action: "disassemble" },
-            { id: "kit:sell", resource: "kit", action: "sell" },
-            { id: "compliance:view", resource: "compliance", action: "view" },
-            { id: "journal:view", resource: "journal", action: "view" },
-            { id: "accounting:view", resource: "accounting", action: "view" },
-            { id: "webhook:view", resource: "webhook", action: "view" }
-          ];
+        const systemPermissions = [
+          { id: "inventory:view", resource: "inventory", action: "view" },
+          { id: "inventory:adjust", resource: "inventory", action: "adjust" },
+          { id: "inventory:transfer", resource: "inventory", action: "transfer" },
+          { id: "inventory:receive", resource: "inventory", action: "receive" },
+          { id: "inventory:dispatch", resource: "inventory", action: "dispatch" },
+          { id: "inventory:allocate", resource: "inventory", action: "allocate" },
+          { id: "product:view", resource: "product", action: "view" },
+          { id: "product:create", resource: "product", action: "create" },
+          { id: "product:edit", resource: "product", action: "edit" },
+          { id: "user:view", resource: "user", action: "view" },
+          { id: "user:manage", resource: "user", action: "manage" },
+          { id: "user:edit_role", resource: "user", action: "edit_role" },
+          { id: "approval:view", resource: "approval", action: "view" },
+          { id: "approval:manage", resource: "approval", action: "manage" },
+          { id: "warehouse:view", resource: "warehouse", action: "view" },
+          { id: "warehouse:manage", resource: "warehouse", action: "manage" },
+          { id: "order:view", resource: "order", action: "view" },
+          { id: "purchase_order:view", resource: "purchase_order", action: "view" },
+          { id: "purchase_order:create", resource: "purchase_order", action: "create" },
+          { id: "purchase_order:place", resource: "purchase_order", action: "place" },
+          { id: "purchase_order:receive", resource: "purchase_order", action: "receive" },
+          { id: "purchase_order:cancel", resource: "purchase_order", action: "cancel" },
+          { id: "rma:view", resource: "rma", action: "view" },
+          { id: "rma:create", resource: "rma", action: "create" },
+          { id: "rma:authorize", resource: "rma", action: "authorize" },
+          { id: "rma:receive", resource: "rma", action: "receive" },
+          { id: "rma:resolve", resource: "rma", action: "resolve" },
+          { id: "serial:view", resource: "serial", action: "view" },
+          { id: "serial:sell", resource: "serial", action: "sell" },
+          { id: "serial:return", resource: "serial", action: "return" },
+          { id: "serial:receive", resource: "serial", action: "receive" },
+          { id: "kit:view", resource: "kit", action: "view" },
+          { id: "kit:assemble", resource: "kit", action: "assemble" },
+          { id: "kit:disassemble", resource: "kit", action: "disassemble" },
+          { id: "kit:sell", resource: "kit", action: "sell" },
+          { id: "compliance:view", resource: "compliance", action: "view" },
+          { id: "journal:view", resource: "journal", action: "view" },
+          { id: "accounting:view", resource: "accounting", action: "view" },
+          { id: "webhook:view", resource: "webhook", action: "view" }
+        ];
 
-          await prisma.permissionModel.createMany({
-            data: systemPermissions,
+        await prisma.permissionModel.createMany({
+          data: systemPermissions,
+          skipDuplicates: true
+        });
+
+        const roleMappings: Record<string, string[]> = {
+          "admin": systemPermissions.map(p => p.id),
+          "warehouse_operator": [
+            "inventory:view", "inventory:adjust", "inventory:transfer", "inventory:receive", "inventory:dispatch", "inventory:allocate",
+            "product:view", "warehouse:view", "order:view", "rma:view", "rma:create", "rma:receive",
+            "serial:view", "serial:receive", "serial:sell", "serial:return",
+            "kit:view", "kit:assemble", "kit:disassemble", "kit:sell",
+            "purchase_order:view", "purchase_order:receive", "webhook:view"
+          ],
+          "inventory_manager": [
+            "inventory:view", "inventory:adjust", "inventory:transfer", "inventory:receive", "inventory:dispatch", "inventory:allocate",
+            "product:view", "product:create", "product:edit",
+            "warehouse:view", "warehouse:manage",
+            "order:view", "rma:view", "rma:create", "rma:authorize", "rma:receive", "rma:resolve",
+            "serial:view", "serial:sell", "serial:return", "serial:receive",
+            "kit:view", "kit:assemble", "kit:disassemble", "kit:sell",
+            "purchase_order:view", "purchase_order:create", "purchase_order:place", "purchase_order:receive", "purchase_order:cancel",
+            "approval:view", "approval:manage", "webhook:view"
+          ],
+          "finance_auditor": [
+            "inventory:view", "product:view", "warehouse:view", "order:view", "purchase_order:view", "rma:view", "serial:view", "kit:view",
+            "compliance:view", "journal:view", "approval:view", "accounting:view"
+          ],
+          "read_only": [
+            "inventory:view", "product:view", "user:view", "approval:view", "warehouse:view", "order:view", "purchase_order:view", "rma:view", "serial:view", "kit:view"
+          ],
+          "viewer": [
+            "inventory:view", "product:view"
+          ]
+        };
+
+        const roles = Object.keys(roleMappings);
+        const existingRoles = await prisma.roleModel.findMany({
+          where: { id: { in: roles } }
+        });
+        const existingRoleIds = new Set(existingRoles.map(r => r.id));
+        const rolesToCreate = roles.filter(r => !existingRoleIds.has(r)).map(r => ({
+          id: r,
+          name: r.replace("_", " "),
+          isCustom: false
+        }));
+
+        if (rolesToCreate.length > 0) {
+          await prisma.roleModel.createMany({
+            data: rolesToCreate,
             skipDuplicates: true
           });
+        }
 
-          const roleMappings: Record<string, string[]> = {
-            "admin": systemPermissions.map(p => p.id),
-            "warehouse_operator": [
-              "inventory:view", "inventory:adjust", "inventory:transfer", "inventory:receive", "inventory:dispatch", "inventory:allocate",
-              "product:view", "warehouse:view", "order:view", "rma:view", "rma:create", "rma:receive",
-              "serial:view", "serial:receive", "serial:sell", "serial:return",
-              "kit:view", "kit:assemble", "kit:disassemble", "kit:sell",
-              "purchase_order:view", "purchase_order:receive", "webhook:view"
-            ],
-            "inventory_manager": [
-              "inventory:view", "inventory:adjust", "inventory:transfer", "inventory:receive", "inventory:dispatch", "inventory:allocate",
-              "product:view", "product:create", "product:edit",
-              "warehouse:view", "warehouse:manage",
-              "order:view", "rma:view", "rma:create", "rma:authorize", "rma:receive", "rma:resolve",
-              "serial:view", "serial:sell", "serial:return", "serial:receive",
-              "kit:view", "kit:assemble", "kit:disassemble", "kit:sell",
-              "purchase_order:view", "purchase_order:create", "purchase_order:place", "purchase_order:receive", "purchase_order:cancel",
-              "approval:view", "approval:manage", "webhook:view"
-            ],
-            "finance_auditor": [
-              "inventory:view", "product:view", "warehouse:view", "order:view", "purchase_order:view", "rma:view", "serial:view", "kit:view",
-              "compliance:view", "journal:view", "approval:view", "accounting:view"
-            ],
-            "read_only": [
-              "inventory:view", "product:view", "user:view", "approval:view", "warehouse:view", "order:view", "purchase_order:view", "rma:view", "serial:view", "kit:view"
-            ],
-            "viewer": [
-              "inventory:view", "product:view"
-            ]
-          };
-
-          const roles = Object.keys(roleMappings);
-          const existingRoles = await prisma.roleModel.findMany({
-            where: { id: { in: roles } }
-          });
-          const existingRoleIds = new Set(existingRoles.map(r => r.id));
-          const rolesToCreate = roles.filter(r => !existingRoleIds.has(r)).map(r => ({
-            id: r,
-            name: r.replace("_", " "),
-            isCustom: false
-          }));
-
-          if (rolesToCreate.length > 0) {
-            await prisma.roleModel.createMany({
-              data: rolesToCreate
+        for (const [roleId, permIds] of Object.entries(roleMappings)) {
+          for (const permId of permIds) {
+            const rpExists = await prisma.rolePermissionModel.findUnique({
+              where: { roleId_permissionId: { roleId, permissionId: permId } }
             });
-          }
-
-          for (const [roleId, permIds] of Object.entries(roleMappings)) {
-            for (const permId of permIds) {
-              const rpExists = await prisma.rolePermissionModel.findUnique({
-                where: { roleId_permissionId: { roleId, permissionId: permId } }
+            if (!rpExists) {
+              await prisma.rolePermissionModel.create({
+                data: { roleId, permissionId: permId }
               });
-              if (!rpExists) {
-                await prisma.rolePermissionModel.create({
-                  data: { roleId, permissionId: permId }
-                });
-              }
             }
           }
+        }
 
-          await prisma.userModel.create({
-            data: {
-              id: adminId,
-              tenantId,
-              email,
-              passwordHash,
-              name: adminName,
-              active: true
+        // One write, so that an organization never exists without its admin
+        const created = await prisma.tenantModel.create({
+          data: {
+            id: tenantId,
+            name: orgName,
+            users: {
+              create: { id: adminId, email, passwordHash, name: adminName, active: true, userRoles: { create: { roleId: "admin" } } }
             }
-          });
-
-          await prisma.userRoleModel.create({
-            data: {
-              userId: adminId,
-              roleId: "admin"
-            }
-          });
-        } catch (e) {}
+          }
+        }).catch(ifTaken);
+        if (!created) {
+          return reply.status(409).send({ error: ORGANIZATION_EXISTS });
+        }
       }
+
+      inMemoryTenants.set(tenantId, { id: tenantId, name: orgName });
+      inMemoryUsers.set(key, userObj);
+      inMemoryUsers.set(adminId, userObj);
 
       return reply.status(200).send({ success: true, message: "Organization and admin user created successfully." });
     } catch (error: any) {
