@@ -43,7 +43,9 @@ export const platformThrottlingMiddleware = async (request: any, reply: any) => 
   if (bucket.tokens > 0) {
     bucket.tokens -= 1;
     
-    const endpoint = request.routeOptions ? request.routeOptions.url : request.url;
+    // Requests that match no route have no route URL. Count them together rather than
+    // by raw URL, which would add a row for every mistyped address.
+    const endpoint = request.routeOptions?.url ?? 'unmatched';
     usageRepo.incrementUsage(tenantId, endpoint).catch((err) => {
       Logger.error({ context: 'platformThrottling', message: `Failed to increment usage for ${tenantId}: ${err.message}` });
     });
