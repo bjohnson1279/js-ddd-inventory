@@ -35,7 +35,7 @@ function makeReply() {
   return { reply, res };
 }
 
-describe('Express Phase 11 & 17-19 Parity Routes', () => {
+describe('Fastify Phase 11 & 17-19 Parity Routes', () => {
   const originalFetch = global.fetch;
 
   afterEach(() => {

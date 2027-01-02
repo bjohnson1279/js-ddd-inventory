@@ -21,7 +21,7 @@ jest.mock("../../../src/infrastructure/database/prisma", () => {
   };
 });
 
-describe("WebhookDeliveryWorker (Express)", () => {
+describe("WebhookDeliveryWorker (Fastify)", () => {
   let fetchSpy: jest.SpyInstance;
 
   beforeEach(() => {
@@ -45,8 +45,8 @@ describe("WebhookDeliveryWorker (Express)", () => {
     const mockSubscription = {
       id: "sub-1",
       isActive: true,
-      targetUrl: "https://example.com/express-webhook",
-      secret: encrypt("express-secret")
+      targetUrl: "https://example.com/fastify-webhook",
+      secret: encrypt("fastify-secret")
     };
 
     (prisma.webhookDeliveryModel.findMany as jest.Mock).mockResolvedValue([mockDelivery]);
@@ -65,11 +65,11 @@ describe("WebhookDeliveryWorker (Express)", () => {
     });
 
     const expectedSignature = crypto
-      .createHmac("sha256", "express-secret")
+      .createHmac("sha256", "fastify-secret")
       .update(mockDelivery.payload)
       .digest("hex");
 
-    expect(fetchSpy).toHaveBeenCalledWith("https://example.com/express-webhook", {
+    expect(fetchSpy).toHaveBeenCalledWith("https://example.com/fastify-webhook", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -101,8 +101,8 @@ describe("WebhookDeliveryWorker (Express)", () => {
     const mockSubscription = {
       id: "sub-2",
       isActive: true,
-      targetUrl: "https://example.com/express-webhook-fail",
-      secret: encrypt("express-secret-2")
+      targetUrl: "https://example.com/fastify-webhook-fail",
+      secret: encrypt("fastify-secret-2")
     };
 
     (prisma.webhookDeliveryModel.findMany as jest.Mock).mockResolvedValue([mockDelivery]);

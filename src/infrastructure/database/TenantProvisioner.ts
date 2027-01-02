@@ -9,7 +9,7 @@ try {
 }
 
 /**
- * TenantProvisioner for JS/Express backend.
+ * TenantProvisioner for JS/Fastify backend.
  * Provisions isolated PostgreSQL databases per tenant.
  */
 export class TenantProvisioner {

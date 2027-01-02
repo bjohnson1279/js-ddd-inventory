@@ -22,7 +22,7 @@ function makeMockPool(queryResults: Array<{ rows: any[]; rowCount?: number }>) {
   return { pool, client };
 }
 
-describe('CanonicalCatalogStockRepository (Express)', () => {
+describe('CanonicalCatalogStockRepository (Fastify)', () => {
   it('validates schema name and tenantId', async () => {
     const { pool } = makeMockPool([]);
     expect(new CanonicalCatalogStockRepository(pool, 'inventory').schema).toBe('inventory');

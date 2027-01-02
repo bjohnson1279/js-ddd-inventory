@@ -10,7 +10,7 @@ import { PurchaseOrder } from "../../../src/domain/procurement/aggregates/Purcha
 import { PurchaseOrderItem } from "../../../src/domain/procurement/aggregates/PurchaseOrderItem";
 import { PurchaseOrderStatus } from "../../../src/domain/procurement/enums/PurchaseOrderStatus";
 
-describe("ReplenishmentForecaster (Express)", () => {
+describe("ReplenishmentForecaster (Fastify)", () => {
   let dispatchRepo: InMemoryDispatchRecordRepository;
   let productRepo: InMemoryProductRepository;
   let poRepo: InMemoryPurchaseOrderRepository;

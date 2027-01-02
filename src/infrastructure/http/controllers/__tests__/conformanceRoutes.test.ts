@@ -6,7 +6,7 @@ import { cycleCountRouter } from '../../routes/cycleCount.routes';
 import anomalyDetectionRoutes from '../../routes/anomalyDetection.routes';
 import rebalanceRoutes from '../../routes/rebalance.routes';
 
-describe('Express conformance routes and controller coverage', () => {
+describe('Fastify conformance routes and controller coverage', () => {
   const makeReply = () => {
     const res: any = { statusCode: 200, body: undefined };
     res.status = jest.fn((code: number) => {

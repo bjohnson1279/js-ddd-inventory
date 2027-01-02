@@ -67,11 +67,11 @@ jobs:
         JWT_SECRET: test
       run: npm test -- --ci --coverage
 
-    - name: Upload express-coverage
+    - name: Upload fastify-coverage
       if: always()
       uses: actions/upload-artifact@v7
       with:
-        name: express-coverage
+        name: fastify-coverage
         path: |
           coverage/
         if-no-files-found: error

@@ -17,7 +17,7 @@ export interface TenantRegistryEntry {
 }
 
 /**
- * TenantRegistry manages tenant-to-database mappings in the JS/Express backend.
+ * TenantRegistry manages tenant-to-database mappings in the JS/Fastify backend.
  * Each tenant gets its own PostgreSQL database.
  */
 export class TenantRegistry {

@@ -1,7 +1,7 @@
 import { AutoRetryDecorator } from '../../../src/application/decorators/AutoRetryDecorator';
 import { ConcurrencyException } from '../../../src/domain/exceptions/ConcurrencyException';
 
-describe('AutoRetryDecorator (Express)', () => {
+describe('AutoRetryDecorator (Fastify)', () => {
   it('should successfully execute if it never throws an error', async () => {
     const mockUseCase = {
       execute: jest.fn().mockResolvedValue('success-val')
