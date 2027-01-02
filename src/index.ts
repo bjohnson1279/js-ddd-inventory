@@ -12,7 +12,7 @@ import { PrismaSerializedItemRepository } from "./infrastructure/database/Prisma
 import { PrismaCostLayerRepository } from "./infrastructure/database/PrismaCostLayerRepository";
 import { PrismaJournalRepository } from "./infrastructure/database/PrismaJournalRepository";
 import { prisma } from "./infrastructure/database/prisma";
-import { enableRowLevelSecurity } from "./infrastructure/database/rls";
+import { setUpRowLevelSecurity } from "./infrastructure/database/rls";
 import { PostgresInventoryRepository } from "./infrastructure/database/PostgresInventoryRepository";
 import { IncomingMessage, ServerResponse } from "http";
 import { IInventoryRepository } from "./domain/repositories/IInventoryRepository";
@@ -739,8 +739,8 @@ export const initApp = async () => {
     }
 
     const isView = await prisma.$queryRaw<unknown[]>`
-      SELECT 1 FROM pg_matviews 
-      WHERE matviewname = 'daily_dispatch_summary'
+      SELECT 1 FROM timescaledb_information.continuous_aggregates
+      WHERE view_name = 'daily_dispatch_summary'
     `;
     if (isView.length === 0) {
       await prisma.$executeRaw`
@@ -749,11 +749,11 @@ export const initApp = async () => {
         SELECT 
           time_bucket('1 day', dispatched_at) AS bucket,
           sku,
-          "locationId",
+          location_id AS "locationId",
           sum(quantity) as total_dispatched,
           count(*) as dispatch_count
         FROM dispatch_records
-        GROUP BY bucket, sku, "locationId";
+        GROUP BY bucket, sku, location_id;
       `;
       try {
         await prisma.$executeRaw`
@@ -768,12 +768,12 @@ export const initApp = async () => {
       }
       Logger.info({ context: "index", message: "daily_dispatch_summary continuous aggregate created." });
     }
-
-    // Set up PostgreSQL Row-Level Security (RLS) policies
-    await enableRowLevelSecurity(prisma);
       } catch (e) {
         Logger.info({ context: "index", message: `Database/TimescaleDB setup skipped/warning: ${(e as Error).message}` });
       }
+
+      // Kept apart from the TimescaleDB setup so a failure there cannot skip it.
+      await setUpRowLevelSecurity(prisma);
     }
 
   if (process.env.DB_HOST) {
