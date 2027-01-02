@@ -1,10 +1,10 @@
 # js-ddd-inventory Copilot Instructions
 
-This repository is a TypeScript-based inventory application built around Express.js, Prisma, and Domain-Driven Design (DDD).
+This repository is a TypeScript-based inventory application built around Fastify, Prisma, and Domain-Driven Design (DDD).
 
 ## Important context
 
-- Stack: `TypeScript`, `Express`, `Prisma`, `Node.js`
+- Stack: `TypeScript`, `Fastify`, `Prisma`, `Node.js`
 - Core application layers:
   - `src/domain/` for business logic
   - `src/application/` for use cases and ports

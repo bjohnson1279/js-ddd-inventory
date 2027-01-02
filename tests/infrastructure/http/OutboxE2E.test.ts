@@ -23,7 +23,7 @@ describe("Dead Letter Queue (DLQ) HTTP API Endpoints", () => {
     outboxRepo = new InMemoryOutboxRepository();
     inventoryRepo = new InMemoryInventoryRepository(outboxRepo);
 
-    // Register with express app
+    // Register with fastify app
     setupApp(inventoryRepo, undefined, undefined, undefined, undefined, undefined, undefined, outboxRepo);
     await app.ready();
   });

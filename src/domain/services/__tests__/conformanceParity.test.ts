@@ -1,7 +1,7 @@
 import { RedisCacheService } from '../../../infrastructure/cache/RedisCacheService';
 import { SerialNumber } from '../../../domain/serial/valueObjects/SerialNumber';
 
-describe('Express conformance parity unit tests', () => {
+describe('Fastify conformance parity unit tests', () => {
   test('RedisCacheService tracks misses, hits, pattern invalidations, and flush', () => {
     const cache = RedisCacheService.getInstance();
     cache.flush();

@@ -18,7 +18,7 @@ function makeMockPool(results: Array<{ rows: any[] }>) {
   return { pool: { connect: jest.fn(async () => client) }, client };
 }
 
-describe('CanonicalJournalsOutboxRepository (Express)', () => {
+describe('CanonicalJournalsOutboxRepository (Fastify)', () => {
   it('validates schema, tenantId, and journal line balance', async () => {
     const { pool } = makeMockPool([]);
     expect(new CanonicalJournalsOutboxRepository(pool, 'inventory').schema).toBe('inventory');

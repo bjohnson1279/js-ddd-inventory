@@ -12,7 +12,7 @@ interface PoolEntry {
 }
 
 /**
- * TenantConnectionPool for JS/Express backend.
+ * TenantConnectionPool for JS/Fastify backend.
  * LRU-cached pool of PrismaClient instances, one per tenant database.
  */
 export class TenantConnectionPool {

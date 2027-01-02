@@ -41,7 +41,7 @@ function makeReply() {
   return { reply, res };
 }
 
-describe('Express/Fastify Phase 15-19 Route Plugins', () => {
+describe('Fastify Phase 15-19 Route Plugins', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });

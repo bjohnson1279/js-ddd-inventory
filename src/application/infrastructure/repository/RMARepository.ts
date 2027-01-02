@@ -6,7 +6,7 @@ interface RejectRMAItemDTO {
   reason: string;
 }
 
-export class ExpressRMARepository  {
+export class FastifyRMARepository  {
   constructor(private db: any) {}
 
   async findById(id: string): Promise<RMA | null> { /* DB lookup by id */ }
